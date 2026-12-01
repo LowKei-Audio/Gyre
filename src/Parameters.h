@@ -28,6 +28,8 @@ enum class P : int
     lfo2Shape, lfo2Rate, lfo2Sync, lfo2Div,
     envAttack, envRelease, envGain,
     driftRate, driftSmooth,
+    // ---- 1.0.1: fade the tails out when the host transport stops (a setting, not part of a sound)
+    clearStop,
     count
 };
 

@@ -137,6 +137,9 @@ const std::vector<ParamDef>& table()
         F (P::driftSmooth, "drift_smooth", "Drift Smooth", "Smooth", 0, 1, 0.7f, 0, U::pct, false, "Stepped (0%) to gliding (100%)"),
         };
         v.insert (v.end(), mods.begin(), mods.end());
+        // 1.0.1 (appended last): a setting, not part of a sound.
+        v.push_back (B (P::clearStop, "clear_stop", "Clear on Stop", "Clear on Stop", false,
+                        "When your DAW stops, fade the tails out instead of letting them ring"));
         return v;
     }();
     return t;
@@ -228,7 +231,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     {
         const auto& d = def (i);
         const float dflt = hostDefault (i);
-        const ParameterID pid { d.id, 1 };
+        const ParameterID pid { d.id, i >= idx (P::clearStop) ? 2 : 1 };   // 2: added in 1.0.1
         switch (d.kind)
         {
             case Kind::flt:

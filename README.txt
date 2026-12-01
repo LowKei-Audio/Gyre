@@ -9,14 +9,16 @@ Gyre is a phaser from LowKei Audio. It does everything a classic phaser does (th
 - Hosts: Serato Studio, FL Studio and Ableton Live load the VST3. FL Studio, Bitwig Studio and Reaper also load the CLAP.
 - Views: Easy (every preset playable in seconds) and Pro (the core, motion, step pattern, modulation matrix and global settings).
 - Presets: 44 factory presets in 9 categories, each with its four macros assigned.
-- Version: 1.0.0
+- Version: 1.0.1
+
+1.0.1 removes the static heard when your DAW stops, seeks or loops while Gyre is ringing. Hosts reset a plug-in at those moments (Serato Studio does it on every loop restart), and Gyre used to clear its stages and feedback right there, which made a loud click. Now the tails ring on naturally. If you would rather they fade out when you press stop, turn on the new Clear on Stop switch on the GLOBAL page. Every preset sounds exactly as it did in 1.0.0, and your projects and presets are unchanged.
 
 
 
 INSTALL (WINDOWS)
 -----------------
 
-1. Download Gyre-1.0.0-Windows-Setup.exe from the repository's Releases page.
+1. Download Gyre-1.0.1-Windows-Setup.exe from the repository's Releases page.
 2. Run it and choose VST3 and CLAP plug-ins and standalone app or Plug-ins only. The installer places the VST3 in C:\Program Files\Common Files\VST3 and the CLAP in C:\Program Files\Common Files\CLAP, the standard folders every supported DAW scans, and adds Start menu shortcuts for the app and this guide.
 3. Rescan in your DAW:
 
@@ -106,7 +108,7 @@ Two LFOs (seven shapes each, free or synced), the Envelope follower, Drift (rand
 GLOBAL page
 ~~~~~~~~~~~
 
-Input and Output levels, Mix, Width, Bass Mono, Delta (hear only what Gyre adds), the Safety Limiter (on by default; holds -0.3 dBFS), Whirl spin-up time and depth, Free Tempo for the standalone app, and the Random Seed (same seed = same component tolerances and random patterns every time).
+Input and Output levels, Mix, Width, Bass Mono, Delta (hear only what Gyre adds), the Safety Limiter (on by default; holds -0.3 dBFS), Whirl spin-up time and depth, Free Tempo for the standalone app, the Random Seed (same seed = same component tolerances and random patterns every time), and Clear on Stop. With Clear on Stop off (the default), the feedback tails keep ringing when your DAW stops, seeks or loops. With it on, they fade out smoothly when you stop (about 80 ms). Presets, Spin and A/B leave this switch as it is, and your project remembers it.
 
 
 
@@ -132,9 +134,9 @@ The plugins are written to build/src/Gyre_artefacts/Release/VST3/ and .../Releas
 
 To build the installer locally, install [Inno Setup 6](https://jrsoftware.org/isinfo.php), then from the repository root:
 
-    "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.0 /DBuildDir=..\build installer\Gyre.iss
+    "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.1 /DBuildDir=..\build installer\Gyre.iss
 
-The installer is written to installer\Output\. To publish a release, either push a tag such as v1.0.0 (it must match the version in CMakeLists.txt), or push the commit to the release branch: CI builds and verifies it, then creates the v<version> tag and the GitHub Release itself (it refuses a version that is already released).
+The installer is written to installer\Output\. To publish a release, either push a tag such as v1.0.1 (it must match the version in CMakeLists.txt), or push the commit to the release branch: CI builds and verifies it, then creates the v<version> tag and the GitHub Release itself (it refuses a version that is already released).
 
 Verification
 ~~~~~~~~~~~~
@@ -143,7 +145,7 @@ The Build workflow runs on pushes to dev and release, on version tags and on dem
 
   DSP tests (gyre_tests):  With no feedback the stages are a true allpass; the response the UI draws matches the audio to within 0.75 dB; four equal stages put notches deeper than 30 dB exactly where the theory says; Inverse turns them into peaks and Vibrato keeps the level; maximum feedback through 24 stages with full drive stays bounded and rings out, for every character; the Vortex weights always sum to one; Keel keeps the bass exactly dry; Anchor freezes the sweep and Whirl spins it up (never past 20 Hz); a synced sweep glides back onto the grid after Whirl; the step pattern plays its values; the limiter holds its ceiling; CPU with 24 stages in the Vortex (about 5% of one core measured). Static regression tests: stage count, character and blend changes, Swing to Vortex, the Vortex wrap, Keel and Bass Mono switching are all click-free, and the Current stays continuous across sync, division and Anchor changes.
   State checks (gyre_check state):  Save/restore of parameters, steps and the matrix (byte-identical on reload); Whirl and the macros reaching the engine; Anchor holding the sweep in the real processor; undo; 25 random patches all safe; preset data integrity.
-  Static check (gyre_check static):  No clicks or static, measured on the real plug-in over a held tone: every factory preset, six Spin patches, A/B and a project load switched while playing (never sharper than either sound on its own); every preset through a loop wrap and a restart over sound; ANCHOR and WHIRL pressed and released on every preset; a sound change complete within 64 ms (50.7 ms measured).
+  Static check (gyre_check static):  No clicks or static, measured on the real plug-in over a held tone: every factory preset, six Spin patches, A/B and a project load switched while playing (never sharper than either sound on its own); every preset through a loop wrap and a restart over sound; ANCHOR and WHIRL pressed and released on every preset; a sound change complete within 64 ms (50.7 ms measured). Since 1.0.1 it also plays every preset through a host reset (tails ring on, compared with the same moment without one), KILL, and a reset and a transport stop with Clear on Stop (fade, clear and back in within 96 ms; 81.3 ms measured); Gyre 1.0.0 fails it (all 44 presets, up to 508x).
   Preset check (gyre_check presets):  Every factory preset as saved, with Whirl engaged and with all four macros at 100%: finite, under the ceiling, within a sane level of dry, with decaying tails.
   pluginval, strictness 10:  State save/restore, automation, thread safety, parameter fuzzing and bus layouts.
   Steinberg VST3 validator:  Official VST3 conformance.
@@ -194,5 +196,6 @@ TROUBLESHOOTING
   The sweep is too resonant or whistles:  Lower Feedback, or turn it negative for a hollow sound instead of a whistle.
   Rise or Fall sounds like a normal sweep:  Give the Vortex room: a Depth of 4 octaves or more, and a slow Speed (0.05 to 0.2 Hz).
   Nothing moves:  Check that ANCHOR is not latched, and that Depth is above 0 (or Envelope is set).
+  The phaser keeps ringing after I press stop:  That is the default, so tails never cut off with a click. Turn on Clear on Stop on the GLOBAL page to have them fade out when you stop.
   Synced motion does not follow the tempo in the standalone app:  The app has no song tempo; set Free Tempo on the GLOBAL page.
   Interface too big or too small:  Drag the bottom-right corner (70% to 200%). The size is saved with your project.

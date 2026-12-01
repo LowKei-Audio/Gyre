@@ -436,7 +436,7 @@ public:
         levels.addRow ({ store.knob (P::inGain, g), store.knob (P::outGain, g), store.knob (P::mix, g), store.knob (P::width, g),
                          store.knob (P::bassMono, g), store.labelledLed (P::delta, g), store.labelledLed (P::limiter, g) });
         perform.addRow ({ store.knob (P::whirlTime, theme::whirl), store.knob (P::whirlDepth, theme::whirl) });
-        timing.addRow ({ store.knob (P::tempo, g), store.knob (P::seed, g) });
+        timing.addRow ({ store.knob (P::tempo, g), store.knob (P::seed, g), store.labelledLed (P::clearStop, g) });
         for (auto* x : { &levels, &perform, &timing, &about }) addAndMakeVisible (x);
         about.addRow ({ &aboutText });
         aboutText.setText ("Gyre " JucePlugin_VersionString "  -  LowKei Audio\n\n"

@@ -307,6 +307,52 @@ int checkState()
         std::printf ("randomizer (25 seeds): %s\n", bad == 0 ? "ok" : "FAILED");
     }
 
+    // Clear on Stop (1.0.1) is a setting, not part of a sound: presets, Spin and A/B
+    // keep it, and a project restores it.
+    {
+        GyreProcessor p;
+        auto on = [&] (GyreProcessor& q) { return q.apvts.getRawParameterValue ("clear_stop")->load() > 0.5f; };
+        setParam (p, P::clearStop, 1.0f);
+        int bad = 0;
+        p.presets.load (3);        if (! on (p)) { std::printf ("  preset load turned Clear on Stop off\n"); ++bad; }
+        p.presets.randomize (7);   if (! on (p)) { std::printf ("  Spin turned Clear on Stop off\n"); ++bad; }
+        p.presets.selectSlot (1);  if (! on (p)) { std::printf ("  A/B turned Clear on Stop off\n"); ++bad; }
+        p.presets.selectSlot (0);  if (! on (p)) { std::printf ("  A/B back turned Clear on Stop off\n"); ++bad; }
+        juce::MemoryBlock mb;
+        p.getStateInformation (mb);
+        GyreProcessor q;
+        q.setStateInformation (mb.getData(), (int) mb.getSize());
+        if (! on (q)) { std::printf ("  a project did not restore Clear on Stop\n"); ++bad; }
+        setParam (p, P::clearStop, 0.0f);
+        p.getStateInformation (mb);
+        q.setStateInformation (mb.getData(), (int) mb.getSize());
+        if (on (q)) { std::printf ("  a project did not restore Clear on Stop off\n"); ++bad; }
+
+        // A 1.0.0 project (no Clear on Stop) opens with it off, even into an instance where it was on.
+        {
+            GyreProcessor old;
+            juce::MemoryBlock omb;
+            old.getStateInformation (omb);
+            auto xml = juce::AudioProcessor::getXmlFromBinary (omb.getData(), (int) omb.getSize());
+            std::function<bool (juce::XmlElement&)> strip = [&] (juce::XmlElement& x)
+            {
+                for (auto* e = x.getFirstChildElement(); e != nullptr; e = e->getNextElement())
+                    if (e->getStringAttribute ("id") == "clear_stop") { x.removeChildElement (e, true); return true; }
+                    else if (strip (*e)) return true;
+                return false;
+            };
+            const bool removed = strip (*xml);
+            juce::MemoryBlock legacy;
+            juce::AudioProcessor::copyXmlToBinary (*xml, legacy);
+            GyreProcessor r;
+            setParam (r, P::clearStop, 1.0f);
+            r.setStateInformation (legacy.getData(), (int) legacy.getSize());
+            if (! removed || on (r)) { std::printf ("  a 1.0.0 project did not open with Clear on Stop off\n"); ++bad; }
+        }
+        failures += bad;
+        std::printf ("Clear on Stop kept by presets, Spin and A/B, restored by projects: %s\n", bad == 0 ? "ok" : "FAILED");
+    }
+
     std::printf ("%d state check(s) failed\n", failures);
     return failures == 0 ? 0 : 1;
 }
@@ -684,7 +730,128 @@ int checkChangeTime()
     }
     const double ms = samples / 48.0;
     std::printf ("sound change time: %.1f ms from load to fully in (limit 64)\n", ms);
-    return started && ms <= 64.0 ? 0 : 1;
+    // (1.0.1) A clear over sound (Kill, Clear on Stop): fade to dry, clear, back in over
+    // 60 ms. README and the release notes promise about 80 ms.
+    for (int b = 0; b < 200; ++b) { tone.fill (buf); proc.processBlock (buf, midi); }
+    proc.requestKill();
+    int clearSamples = 0;
+    bool clearStarted = false;
+    for (int b = 0; b < 400; ++b)
+    {
+        tone.fill (buf);
+        proc.processBlock (buf, midi);
+        clearSamples += block;
+        clearStarted = clearStarted || proc.getSoundTransition() > 0.0f;
+        if (clearStarted && proc.getSoundTransition() == 0.0f) break;
+    }
+    const double clearMs = clearSamples / 48.0;
+    std::printf ("clear time: %.1f ms from Kill to fully back in (limit 96)\n", clearMs);
+    return started && ms <= 64.0 && clearStarted && clearMs <= 96.0 ? 0 : 1;
+}
+
+// (1.0.1) Host resets and Kill over sound. Hosts call reset() on stop, seek and loop
+// restarts (VST3 setProcessing, CLAP reset), often while the tails ring; 1.0.0
+// cleared every buffer there, a hard cut heard as static. Events:
+//   0 host reset (Clear on Stop off: the tails ring on)
+//   1 Kill
+//   2 host reset with Clear on Stop (fade to dry, clear, fade back in)
+//   3 transport stop with Clear on Stop and no reset (hosts that never call it)
+// The event is compared with the same preset settled before it and after it, and
+// with the plain input: a clear passes the dry tone through for a moment, and a
+// dry signal is never a click (a dark preset can be gentler than its own input).
+constexpr float kResetLimit = 1.25f;
+const char* const kResetNames[] = { "host reset", "Kill", "reset + Clear on Stop", "stop + Clear on Stop" };
+
+float plainToneSharpness()
+{
+    SoftTone t;
+    juce::AudioBuffer<float> b (2, 48000);
+    t.fill (b);
+    Recorder r;
+    r.add (b);
+    return sharpest (r.bend(), 480, 48000);
+}
+
+std::vector<float> resetRender (int presetIndex, int kind);
+
+// The event's sharpest bend relative to the preset's own sound: settled before and
+// after the event, and the same moment of a control render with no event at all (a
+// preset's evolving texture, such as Choir in a Jar, can be sharper there than in
+// the second before). A host reset with Clear on Stop off changes nothing: 1.00.
+float resetSpike (int presetIndex, int kind, float toneSharpness)
+{
+    const int block = 512, at = 192 * block, post = 192 * block;
+    const auto d = resetRender (presetIndex, kind);
+    const auto c = resetRender (presetIndex, -1);
+    const float own = std::max ({ sharpest (d, at - at / 2, at - block),           // the sound before
+                                  sharpest (d, at + 24 * block, at + post - block), // and settled after
+                                  sharpest (c, at - 16, at + 24 * block) });        // and with no event
+    const float m = sharpest (d, at - 16, at + 24 * block);
+    return std::min (m / (own + 1.0e-6f), m / std::max (1.0e-6f, toneSharpness));
+}
+
+std::vector<float> resetRender (int presetIndex, int kind)
+{
+    GyreProcessor proc;
+    TestPlayHead head;
+    head.playing = true;
+    proc.setPlayHead (&head);
+    const int block = 512, pre = 192 * block, post = 192 * block;   // 2 s each side
+    proc.presets.load (presetIndex);
+    proc.prepareToPlay (48000.0, block);
+    if (kind >= 2)
+        if (auto* cs = proc.apvts.getParameter ("clear_stop")) cs->setValueNotifyingHost (1.0f);
+    SoftTone tone;
+    Recorder rec;
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> buf (2, block);
+    for (int pos = 0; pos < pre + post; pos += block)
+    {
+        if (pos == pre)
+        {
+            if (kind == 0 || kind == 2) proc.reset();
+            if (kind == 1) proc.requestKill();
+            if (kind == 3) head.playing = false;   // kind -1: no event (control render)
+        }
+        tone.fill (buf);
+        proc.processBlock (buf, midi);
+        rec.add (buf);
+        if (head.playing) head.ppq += block * 2.0 / 48000.0;
+    }
+    if (const char* f = std::getenv ("GY_RESET_DUMP"))
+        if (auto* fp = std::fopen ((juce::String (f) + juce::String (kind) + ".raw").toRawUTF8(), "wb"))
+        { std::fwrite (rec.l.data(), sizeof (float), rec.l.size(), fp); std::fclose (fp); }
+    return rec.bend();
+}
+
+int checkResets()
+{
+    GyreProcessor probe;
+    const auto& entries = probe.presets.getEntries();
+    const float tone = plainToneSharpness();
+    float worst[4] = {};
+    int fails = 0, presets = 0;
+    for (int i = 0; i < entries.size(); ++i)
+    {
+        if (entries[i].factoryIndex < 0) continue;
+        ++presets;
+        float r[4];
+        bool bad = false;
+        for (int k = 0; k < 4; ++k)
+        {
+            r[k] = resetSpike (i, k, tone);
+            worst[k] = std::max (worst[k], r[k]);
+            bad = bad || ! (r[k] < kResetLimit);   // NaN fails too
+        }
+        fails += bad ? 1 : 0;
+        if (bad || verboseStatic())
+            std::printf ("  %-4s %-22s reset %6.2f  Kill %6.2f  reset+clear %6.2f  stop+clear %6.2f\n",
+                         bad ? "FAIL" : "ok", entries[i].name.toRawUTF8(), r[0], r[1], r[2], r[3]);
+    }
+    std::printf ("host reset / Kill: %d of %d presets clicked, worst", fails, presets);
+    for (int k = 0; k < 4; ++k) std::printf ("%s %s %.2f", k ? "," : "", kResetNames[k], worst[k]);
+    std::printf (" (limit %.2f)\n", kResetLimit);
+    return fails;
 }
 
 int checkStatic()
@@ -720,6 +887,7 @@ int checkStatic()
     std::printf ("Whirl/Anchor: %d of %d presets clicked, worst Anchor %.2f, worst Whirl %.2f (limit 1.5)\n",
                  toggleFails, presets, worstAnchor, worstWhirl);
     fails += wrapFails + toggleFails;
+    fails += checkResets();
     std::printf ("%s\n", fails == 0 ? "STATIC CHECK PASSED" : "STATIC CHECK FAILED");
     return fails == 0 ? 0 : 1;
 }
@@ -902,6 +1070,42 @@ int renderOne (int presetIndex, const char* file)
     return 0;
 }
 
+// Null tests: every factory preset as saved, 4 s over the held tone, both channels
+// (raw float32, left then right) to <dir>/<index>.raw.
+int renderAll (const char* dir)
+{
+    GyreProcessor probe;
+    const auto& entries = probe.presets.getEntries();
+    for (int i = 0; i < entries.size(); ++i)
+    {
+        if (entries[i].factoryIndex < 0) continue;
+        GyreProcessor proc;
+        TestPlayHead head;
+        head.playing = true;
+        proc.setPlayHead (&head);
+        proc.presets.load (i);
+        proc.prepareToPlay (48000.0, 512);
+        SoftTone tone;
+        Recorder rec;
+        juce::MidiBuffer midi;
+        juce::AudioBuffer<float> buf (2, 512);
+        for (int b = 0; b < 375; ++b)
+        {
+            tone.fill (buf);
+            proc.processBlock (buf, midi);
+            rec.add (buf);
+            head.ppq += 512 * 2.0 / 48000.0;
+        }
+        if (auto* f = std::fopen ((juce::String (dir) + "/" + juce::String (i) + ".raw").toRawUTF8(), "wb"))
+        {
+            std::fwrite (rec.l.data(), sizeof (float), rec.l.size(), f);
+            std::fwrite (rec.r.data(), sizeof (float), rec.r.size(), f);
+            std::fclose (f);
+        }
+    }
+    return 0;
+}
+
 } // namespace
 
 int main (int argc, char** argv)
@@ -916,6 +1120,9 @@ int main (int argc, char** argv)
     if (mode == "presets") return checkPresets();
     if (mode == "state")   return checkState();
     if (mode == "static")  return checkStatic();
+    if (mode == "static-times") return checkChangeTime();
+    if (mode == "static-resets") return checkResets() == 0 ? 0 : 1;
+    if (mode == "render" && argc > 2) return renderAll (argv[2]);
     if (mode == "static-pair" && argc > 3)
         return staticPair (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
     if (mode == "static-render" && argc > 3)
