@@ -1,7 +1,7 @@
 // gyre_check: headless verification of the real processor + editor.
 //
 //   gyre_check snapshot <out.png> [width] [view] [preset]
-//        view: easy | easy-whirl | easy-anchor | core | motion | mod | global
+//        view: easy | easy-whirl | easy-anchor | easy-browser | core | motion | play | mod | global
 //   gyre_check presets     every factory preset as saved, with Whirl
 //                            engaged and with all four macros at 100%: no
 //                            NaN, no runaway level, no silence, tails that
@@ -13,6 +13,10 @@
 //                            load while audio plays; every preset through a
 //                            transport that jumps (loop wrap) and restarts
 //                            over sound; Whirl and Anchor toggled over sound
+//                            (or STRIKE hit); every knob and Morph jumped end to end
+//   gyre_check play        1.1: Key input, Phase On, Strike, Tuned Sweep, Morph, MIDI
+//                            and 1.0.1 projects
+//   gyre_check host <Gyre.vst3>   hosts the built VST3: MIDI and sidechain get through
 //   gyre_check static-pair <a> <b>
 //                            diagnostic: one preset switch (not run by CI)
 //
@@ -254,7 +258,7 @@ int checkState()
         if (std::abs (p.effectiveValue (P::feedback) - fb0) > 1e-3f) failures += fail ("whirl coasts back down");
         if (std::abs (p.uiSpeed.load() - speed0) > 1e-3f) failures += fail ("whirl returns to the set speed");
         setParam (p, P::macro1, 1.0f);
-        p.processBlock (buf, midi);
+        for (int k = 0; k < 20; ++k) p.processBlock (buf, midi);   // knobs glide over ~30 ms (1.1)
         if (p.effectiveValue (P::feedback) <= fb0 + 0.2f) failures += fail ("macro 1 raises the feedback");
         std::printf ("whirl and macros: done\n");
     }
@@ -387,8 +391,10 @@ int snapshot (const juce::String& path, int width, const juce::String& view, int
     if (view.startsWith ("easy")) content.setView (false);
     else if (view == "core") content.showProPage (0);
     else if (view == "motion") content.showProPage (1);
-    else if (view == "mod") content.showProPage (2);
-    else if (view == "global") content.showProPage (3);
+    else if (view == "play") content.showProPage (2);
+    else if (view == "mod") content.showProPage (3);
+    else if (view == "global") content.showProPage (4);
+    if (view == "easy-browser") content.showBrowser (true);
     for (int k = 0; k < 4; ++k) content.tick();
 
     editor->setSize (width, width * GyreEditor::kDesignH / GyreEditor::kDesignW);
@@ -689,12 +695,16 @@ float toggleSpike (int presetIndex, P button)
     for (size_t k = 0; k < at.size(); ++k)
     {
         const int a = at[k];
-        const float ref = std::max (sharpest (d, a - seg + 64 * block, a - block), sharpest (d, a + 64 * block, a + seg - block)) + 1.0e-6f;
-        const auto it = std::max_element (d.begin() + a - 16, d.begin() + a + 64 * block);
+        // A Strike sets the sweep moving, and a fast sweep is sharper than one at rest: that is
+        // the sound. So the hit itself (60 ms) is compared with the sweep it starts as well.
+        const bool hit = button == P::strikePad;
+        const int from = a + (hit ? 6 : 64) * block, watch = (hit ? 6 : 64) * block;
+        const float ref = std::max (sharpest (d, a - seg + 64 * block, a - block), sharpest (d, from, a + seg - block)) + 1.0e-6f;
+        const auto it = std::max_element (d.begin() + a - 16, d.begin() + a + watch);
         const float r = *it / ref;
         worst = std::max (worst, r);
         if (std::getenv ("VX_TOGGLE_DETAIL") != nullptr && r >= 1.25f)   // detail from 1.25 up
-            std::printf ("    preset %d %s %s: %.2f at %.1f ms\n", presetIndex, button == P::anchor ? "Anchor" : "Whirl",
+            std::printf ("    preset %d %s %s: %.2f at %.1f ms\n", presetIndex, def (button).label,
                          k % 2 == 0 ? "on" : "off", r, (double) (it - d.begin() - a) / 48.0);
     }
     return worst;
@@ -854,6 +864,431 @@ int checkResets()
     return fails;
 }
 
+// ---------------------------------------------------------------------------
+// 1.1: Tuned Sweep, Strike, the Key input, Phase On, MIDI, Morph and project compatibility.
+
+// Runs `seconds` of a generator through the plugin: fill (sample index, L, R, keyL, keyR).
+using Fill = std::function<void (long, float&, float&, float&, float&)>;
+Recorder runPlugin (GyreProcessor& proc, double seconds, const Fill& fill, const std::function<void (int, juce::MidiBuffer&)>& perBlock = {},
+                    juce::AudioPlayHead* head = nullptr)
+{
+    proc.setPlayHead (head);
+    Recorder rec;
+    const int block = 256, chans = std::max (proc.getTotalNumInputChannels(), proc.getTotalNumOutputChannels());
+    juce::AudioBuffer<float> buf (chans, block);
+    long n = 0;
+    for (int b = 0; b < (int) (seconds * 48000.0 / block); ++b)
+    {
+        for (int i = 0; i < block; ++i, ++n)
+        {
+            float x[4] {};
+            fill (n, x[0], x[1], x[2], x[3]);
+            for (int c = 0; c < chans; ++c) buf.setSample (c, i, x[std::min (c, 3)]);
+        }
+        juce::MidiBuffer midi;
+        if (perBlock) perBlock (b, midi);
+        proc.processBlock (buf, midi);
+        rec.add (buf);
+    }
+    return rec;
+}
+
+float toneAt (long n, double hz, float amp) { return amp * (float) std::sin (2.0 * juce::MathConstants<double>::pi * hz * (double) n / 48000.0); }
+float kickAt (long n) { const double t = std::fmod ((double) n / 48000.0, 0.5); return (float) (0.8 * std::exp (-t / 0.05) * std::sin (6.2832 * 55.0 * t)); }
+
+bool setKeyBus (GyreProcessor& p, juce::AudioChannelSet set)
+{
+    auto l = p.getBusesLayout();
+    l.inputBuses.getReference (1) = set;
+    return p.setBusesLayout (l);
+}
+
+double rmsOf (const std::vector<float>& v, size_t from)
+{
+    double a = 0.0;
+    for (size_t i = from; i < v.size(); ++i) a += (double) v[i] * v[i];
+    return std::sqrt (a / (double) std::max<size_t> (1, v.size() - from));
+}
+
+int checkPlay()
+{
+    int failures = 0;
+    auto report = [&] (const char* what, bool ok) { std::printf ("%s: %s\n", what, ok ? "ok" : "FAILED"); failures += ok ? 0 : 1; };
+    auto presetNamed = [] (GyreProcessor& p, const char* name)
+    {
+        for (int i = 0; i < p.presets.getEntries().size(); ++i)
+            if (p.presets.getEntries()[i].name == name) { p.presets.load (i); return true; }
+        return false;
+    };
+
+    // Buses: the Key input is optional, off until the host asks, mono or stereo.
+    {
+        GyreProcessor p;
+        bool ok = p.getBusCount (true) == 2 && ! p.getBus (true, 1)->isEnabled() && p.getTotalNumInputChannels() == 2;
+        ok = ok && setKeyBus (p, juce::AudioChannelSet::stereo()) && p.getTotalNumInputChannels() == 4;
+        ok = ok && setKeyBus (p, juce::AudioChannelSet::mono()) && p.getTotalNumInputChannels() == 3;
+        ok = ok && setKeyBus (p, juce::AudioChannelSet::disabled()) && p.getTotalNumInputChannels() == 2;
+        ok = ok && ! setKeyBus (p, juce::AudioChannelSet::create5point1());
+        ok = ok && p.acceptsMidi() && ! p.producesMidi();
+        report ("buses (Key off, mono, stereo) and MIDI in", ok);
+    }
+
+    // Key: kicks on the sidechain fire Strike and move the Envelope; the key itself is never heard.
+    // Not connected, the same preset follows the track instead.
+    for (int layout = 0; layout < 3; ++layout)   // 0 = off, 1 = mono, 2 = stereo
+    {
+        GyreProcessor p;
+        setKeyBus (p, layout == 0 ? juce::AudioChannelSet::disabled() : layout == 1 ? juce::AudioChannelSet::mono() : juce::AudioChannelSet::stereo());
+        presetNamed (p, "Kick Throw");
+        p.prepareToPlay (48000.0, 256);
+        const auto hits0 = p.uiHits.load();
+        float keyMax = 0.0f, envMax = 0.0f;
+        // The track: silent. Only the key plays.
+        const auto rec = runPlugin (p, 4.0, [] (long n, float& l, float& r, float& kl, float& kr) { l = r = 0.0f; kl = kr = kickAt (n); },
+                                    [&] (int, juce::MidiBuffer&) { keyMax = std::max (keyMax, p.uiKeyLevel.load()); envMax = std::max (envMax, p.uiEnv.load()); });
+        const int hits = (int) (p.uiHits.load() - hits0);
+        const double leak = rmsOf (rec.l, 0);
+        const bool ok = layout == 0 ? hits == 0 && keyMax == 0.0f : hits == 8 && keyMax > 0.3f && envMax > 0.3f && leak < 1.0e-9;
+        std::printf ("  key %s: %d hits in 8 kicks, level %.2f, envelope %.2f, leak %.1e\n",
+                     layout == 0 ? "not connected" : layout == 1 ? "mono" : "stereo", hits, keyMax, envMax, leak);
+        report ("Key input", ok);
+        if (layout == 0)
+        {
+            const auto h1 = p.uiHits.load();
+            runPlugin (p, 4.0, [] (long n, float& l, float& r, float&, float&) { l = r = kickAt (n); });
+            report ("Key not connected: follows the track", (int) (p.uiHits.load() - h1) == 8);
+        }
+    }
+
+    // Phase On: Mid leaves the sides alone, Sides leaves the middle alone (exactly, but for the
+    // loop back through left and right), and the half it does phase really changes.
+    for (int field : { 1, 2 })
+    {
+        GyreProcessor p;
+        p.presets.load (5);
+        setParam (p, P::phaseField, (float) field);
+        p.prepareToPlay (48000.0, 256);
+        juce::Random rng (3);
+        std::vector<float> inL, inR;
+        const auto rec = runPlugin (p, 2.0, [&] (long, float& l, float& r, float&, float&)
+        {
+            l = 0.2f * (rng.nextFloat() * 2.0f - 1.0f); r = 0.2f * (rng.nextFloat() * 2.0f - 1.0f);
+            inL.push_back (l); inR.push_back (r);
+        });
+        double kept = 0.0, moved = 0.0;
+        for (size_t i = 0; i < rec.l.size(); ++i)
+        {
+            const double dm = 0.5 * ((rec.l[i] + rec.r[i]) - (inL[i] + inR[i])), ds = 0.5 * ((rec.l[i] - rec.r[i]) - (inL[i] - inR[i]));
+            kept = std::max (kept, std::abs (field == 1 ? ds : dm));
+            moved = std::max (moved, std::abs (field == 1 ? dm : ds));
+        }
+        std::printf ("  phase on %s: other half moves %.1e, this half %.2f\n", field == 1 ? "Mid" : "Sides", kept, moved);
+        report ("Phase On", kept < 1.0e-6 && moved > 0.05);
+    }
+
+    // Strike: the pad fires once per press, in every mode, even with Strike off.
+    {
+        GyreProcessor p;
+        p.prepareToPlay (48000.0, 256);
+        auto tone = [] (long n, float& l, float& r, float&, float&) { l = r = toneAt (n, 220.0, 0.2f); };
+        runPlugin (p, 0.5, tone);
+        const auto h0 = p.uiHits.load();
+        for (int k = 0; k < 3; ++k)
+        {
+            setParam (p, P::strikePad, 1.0f); runPlugin (p, 0.2, tone);
+            setParam (p, P::strikePad, 0.0f); runPlugin (p, 0.2, tone);
+        }
+        report ("STRIKE pad: one hit per press", p.uiHits.load() - h0 == 3);
+    }
+
+    // Tuned Sweep in the plugin: Drone Tuner rings on a note of the key, and the key is the user's.
+    {
+        GyreProcessor p;
+        setParam (p, P::tuneKey, 5.0f);   // F
+        presetNamed (p, "Drone Tuner");
+        p.prepareToPlay (48000.0, 256);
+        bool ok = p.apvts.getRawParameterValue ("tune_key")->load() == 5.0f;
+        juce::Random rng (5);
+        const auto rec = runPlugin (p, 4.0, [&] (long, float& l, float& r, float&, float&) { l = r = 0.05f * (rng.nextFloat() * 2.0f - 1.0f); });
+        const int note = p.uiTuneNote.load();
+        ok = ok && note >= 0 && dsp::Tuner::inScale (note, 5, 3);
+        // The loudest frequency near the note, measured from the audio.
+        double best = 0.0, at = 0.0;
+        const double hz = std::exp2 (dsp::Tuner::noteLog2Hz (note));
+        for (int c = -100; c <= 100; c += 2)
+        {
+            const double f = hz * std::exp2 (c / 1200.0);
+            double sum = 0.0;
+            for (size_t s = 48000; s + 24000 <= rec.l.size(); s += 6000)   // averaged half-second frames
+            {
+                double re = 0.0, im = 0.0;
+                for (int i = 0; i < 24000; ++i)
+                {
+                    const double w = 0.5 - 0.5 * std::cos (6.283185307 * i / 23999.0), a = 6.283185307179586 * f * i / 48000.0;
+                    re += w * rec.l[s + (size_t) i] * std::cos (a); im += w * rec.l[s + (size_t) i] * std::sin (a);
+                }
+                sum += re * re + im * im;
+            }
+            // Smooth over the noise with a wide look: weight by closeness later.
+            if (sum > best) { best = sum; at = c; }
+        }
+        std::printf ("  Drone Tuner in F: note %s (%.1f Hz), noise rings %.0f cents away\n", GyreView::noteName (note).toRawUTF8(), hz, at);
+        report ("Tuned Sweep lands on the key", ok && std::abs (at) <= 40.0);
+
+        p.presets.randomize (11);
+        ok = p.apvts.getRawParameterValue ("tune_key")->load() == 5.0f;
+        p.presets.selectSlot (1);
+        p.presets.selectSlot (0);
+        ok = ok && p.apvts.getRawParameterValue ("tune_key")->load() == 5.0f;
+        report ("presets, Spin and A/B keep the key", ok);
+    }
+
+    // A/B Morph: exactly A at 0%, exactly B at 100%, half way between; without a B it does nothing.
+    {
+        GyreProcessor p;
+        p.prepareToPlay (48000.0, 256);
+        auto settle = [&] { runPlugin (p, 0.3, [] (long, float& l, float& r, float&, float&) { l = r = 0.0f; }); return p.effectiveValue (P::tone); };
+        setParam (p, P::tone, -0.5f);
+        setParam (p, P::abMorph, 1.0f);
+        const float noB = settle();
+        setParam (p, P::abMorph, 0.0f);
+        p.presets.selectSlot (1);
+        setParam (p, P::tone, 0.5f);
+        setParam (p, P::stages, 6.0f);
+        const float b = settle(), morphB = p.apvts.getRawParameterValue ("ab_morph")->load();
+        setParam (p, P::abMorph, 0.5f);
+        const float mid = settle();
+        setParam (p, P::abMorph, 0.0f);
+        const float a = settle();
+        juce::MemoryBlock mb;
+        setParam (p, P::abMorph, 0.25f);
+        p.getStateInformation (mb);
+        p.presets.selectSlot (0);
+        const float backA = settle();
+        bool ok = noB == -0.5f && b == 0.5f && morphB == 1.0f && std::abs (mid) < 1.0e-4f && std::abs (a + 0.5f) < 1.0e-6f && backA == -0.5f;
+        std::printf ("  morph: no B %.2f, B %.2f, half %.2f, A %.2f, back on A %.2f\n", noB, b, mid, a, backA);
+        GyreProcessor q;
+        q.prepareToPlay (48000.0, 256);
+        q.setStateInformation (mb.getData(), (int) mb.getSize());
+        runPlugin (q, 0.3, [] (long, float& l, float& r, float&, float&) { l = r = 0.0f; });
+        ok = ok && q.morphHasOther() && q.presets.isBActive() && std::abs (q.effectiveValue (P::tone) + 0.25f) < 1.0e-3f;
+        juce::MemoryBlock mb2;
+        q.getStateInformation (mb2);
+        ok = ok && mb == mb2;
+        report ("A/B Morph, saved with the project", ok);
+    }
+
+    // MIDI: learn a controller, play the pads, save both with the project, pass nothing on.
+    {
+        GyreProcessor p;
+        p.prepareToPlay (48000.0, 256);
+        auto quiet = [] (long, float& l, float& r, float&, float&) { l = r = 0.0f; };
+        auto send = [&] (juce::MidiMessage m)
+        {
+            bool swallowed = true;
+            juce::AudioBuffer<float> buf (2, 256);
+            buf.clear();
+            juce::MidiBuffer mb;
+            mb.addEvent (m, 100);
+            p.processBlock (buf, mb);
+            swallowed = mb.isEmpty();
+            return swallowed;
+        };
+        p.midiLearn.startLearning (p.hostIndex (idx (P::freq)));
+        bool ok = send (juce::MidiMessage::controllerEvent (1, 21, 127));
+        p.midiLearn.applyPending();
+        ok = ok && p.midiLearn.ccForParam (p.hostIndex (idx (P::freq))) == 21 && p.midiLearn.learningParam() < 0
+                && std::abs (p.apvts.getRawParameterValue ("freq")->load() - 12000.0f) < 1.0f;
+        report ("MIDI Learn", ok);
+
+        const auto h0 = p.uiHits.load();
+        ok = send (juce::MidiMessage::noteOn (3, 38, 0.8f)) && p.uiHits.load() - h0 == 1;   // Strike
+        send (juce::MidiMessage::noteOff (3, 38));
+        send (juce::MidiMessage::noteOn (3, 36, 0.8f));
+        runPlugin (p, 0.1, quiet);
+        const bool held = p.uiAnchor.load() > 0.5f;
+        send (juce::MidiMessage::noteOff (3, 36));
+        runPlugin (p, 0.1, quiet);
+        ok = ok && held && p.uiAnchor.load() < 0.5f;
+        send (juce::MidiMessage::noteOn (3, 37, 0.8f));
+        runPlugin (p, 0.5, quiet);
+        ok = ok && p.uiWhirl.load() > 0.1f;
+        send (juce::MidiMessage::allNotesOff (3));
+        runPlugin (p, 3.0, quiet);
+        ok = ok && p.uiWhirl.load() < 0.01f;
+        report ("MIDI pads (Strike, Anchor, Whirl, all notes off)", ok);
+
+        p.midiPads.note[MidiPads::whirl].store (60);
+        p.midiPads.channel.store (5);
+        p.midiPads.toggle.store (true);
+        juce::MemoryBlock mb;
+        p.getStateInformation (mb);
+        GyreProcessor q;
+        q.setStateInformation (mb.getData(), (int) mb.getSize());
+        ok = q.midiLearn.ccForParam (q.hostIndex (idx (P::freq))) == 21 && q.midiPads.note[MidiPads::whirl].load() == 60
+             && q.midiPads.channel.load() == 5 && q.midiPads.toggle.load();
+        q.presets.load (4);
+        ok = ok && q.midiLearn.ccForParam (q.hostIndex (idx (P::freq))) == 21;
+        report ("MIDI map and pads: saved with the project, kept by presets", ok);
+    }
+
+    // A 1.0.1 project has none of the new settings: it opens with all of them off, even into an
+    // instance that was using them.
+    {
+        GyreProcessor old;
+        old.presets.load (17);
+        setParam (old, P::depth, 4.4f);
+        auto t = old.getPatchState();
+        for (int i = idx (P::tuneOn); i < kNumParams; ++i) t.removeChild (t.getChildWithProperty ("id", def (i).id), nullptr);
+        juce::MemoryBlock mb;
+        juce::AudioProcessor::copyXmlToBinary (*t.createXml(), mb);
+        GyreProcessor q;
+        presetNamed (q, "Tuned Pluck");
+        q.presets.selectSlot (1);
+        setParam (q, P::phaseField, 2.0f);
+        setParam (q, P::abMorph, 0.5f);
+        q.midiPads.note[0].store (99);
+        q.setStateInformation (mb.getData(), (int) mb.getSize());
+        bool ok = std::abs (q.apvts.getRawParameterValue ("depth")->load() - 4.4f) < 0.001f && ! q.morphHasOther() && ! q.presets.isBActive()
+                  && q.midiPads.note[0].load() == 36;
+        for (int i = idx (P::tuneOn); i < kNumParams; ++i)
+            ok = ok && std::abs (q.apvts.getRawParameterValue (def (i).id)->load() - def (i).def) < 1.0e-6f;
+        report ("1.0.1 project: every new feature off", ok);
+    }
+
+    std::printf ("%d play check(s) failed\n", failures);
+    return failures == 0 ? 0 : 1;
+}
+
+// Every control moved in one jump while a tone plays (automation does this), there and back,
+// on a resonant Swing sweep, a Vortex, a tuned sweep and a Throw. Compared with the settled
+// sound on both sides and with the plain tone.
+constexpr float kKnobLimit = 1.25f;
+
+std::vector<float> knobRender (const juce::ValueTree& patch, int param, float from, float to)
+{
+    GyreProcessor proc;
+    TestPlayHead head;
+    head.playing = true;
+    proc.setPlayHead (&head);
+    const int block = 512, seg = 96 * block;
+    proc.applyPatchState (patch.createCopy(), true);
+    setParam (proc, (P) param, from);
+    proc.prepareToPlay (48000.0, block);
+    SoftTone tone;
+    Recorder rec;
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> buf (2, block);
+    for (int pos = 0; pos < 3 * seg; pos += block)
+    {
+        if (pos == seg)     setParam (proc, (P) param, to);
+        if (pos == 2 * seg) setParam (proc, (P) param, from);
+        tone.fill (buf);
+        proc.processBlock (buf, midi);
+        rec.add (buf);
+        head.ppq += block * 2.0 / 48000.0;
+    }
+    return rec.bend();
+}
+
+float knobSpike (const juce::ValueTree& patch, int param, float from, float to, float toneSharpness)
+{
+    const int block = 512, seg = 96 * block;
+    const auto d = knobRender (patch, param, from, to), low = knobRender (patch, param, from, from), high = knobRender (patch, param, to, to);
+    float worst = 0.0f;
+    for (int at : { seg, 2 * seg })
+    {
+        // The same moment with the knob left alone at either end: a pattern's own moves are not clicks.
+        const float ref = std::max ({ toneSharpness, sharpest (d, at - seg + 24 * block, at - block), sharpest (d, at + 40 * block, at + seg - block),
+                                      sharpest (low, at - 16, at + 32 * block), sharpest (high, at - 16, at + 32 * block) });
+        worst = std::max (worst, sharpest (d, at - 16, at + 32 * block) / ref);
+    }
+    return worst;
+}
+
+int checkKnobs()
+{
+    const float tone = plainToneSharpness();
+    GyreProcessor probe;
+    struct Bed { const char* name; juce::ValueTree patch; };
+    std::vector<Bed> beds;
+    auto bed = [&] (const char* label, int preset, std::initializer_list<std::pair<P, float>> tweaks)
+    {
+        probe.presets.load (preset);
+        for (const auto& [p, v] : tweaks) setParam (probe, p, v);
+        beds.push_back ({ label, probe.getPatchState() });
+    };
+    bed ("swing", 0, { { P::feedback, 0.6f }, { P::curRate, 0.5f } });
+    bed ("vortex", 13, {});
+    bed ("tuned", 0, { { P::tuneOn, 1.0f }, { P::feedback, 0.8f }, { P::curRate, 0.5f }, { P::strikeMode, 3.0f } });
+    bed ("steps", 20, {});
+    int fails = 0, tried = 0;
+    float worst = 0.0f;
+    for (const auto& b : beds)
+        for (int i = 0; i < kNumParams; ++i)
+        {
+            const auto& d = def (i);
+            // Morph is checked below, with a B to go to; the STRIKE pad with Whirl and Anchor.
+            if (i == idx (P::abMorph) || i == idx (P::strikePad)) continue;
+            // Input and Output up to +5 dB: past that the test tone runs into the Safety Limiter,
+            // whose job is to catch the first peak hard.
+            const float hi = i == idx (P::inGain) || i == idx (P::outGain) ? 5.0f : d.max;
+            const float r = knobSpike (b.patch, i, d.min, hi, tone);
+            ++tried;
+            worst = std::max (worst, r);
+            const bool bad = ! (r < kKnobLimit);
+            fails += bad ? 1 : 0;
+            if (bad || verboseStatic()) std::printf ("  %-4s %-7s %-14s %6.2f\n", bad ? "FAIL" : "ok", b.name, d.id, r);
+        }
+    std::printf ("knob jumps: %d of %d clicked, worst %.2f (limit %.2f)\n", fails, tried, worst, kKnobLimit);
+    return fails;
+}
+
+// Morph jumped from one end to the other between two very different presets.
+int checkMorphJump()
+{
+    const float toneSharp = plainToneSharpness();
+    float worst = 0.0f;
+    int fails = 0;
+    const int pairs[][2] = { { 0, 5 }, { 5, 13 }, { 9, 32 }, { 44, 53 }, { 20, 45 }, { 38, 34 } };
+    for (const auto& pr : pairs)
+    {
+        GyreProcessor proc;
+        TestPlayHead head;
+        head.playing = true;
+        proc.setPlayHead (&head);
+        proc.presets.load (pr[0]);
+        proc.presets.selectSlot (1);
+        proc.presets.load (pr[1]);
+        proc.prepareToPlay (48000.0, 512);
+        SoftTone tone;
+        Recorder rec;
+        juce::MidiBuffer midi;
+        juce::AudioBuffer<float> buf (2, 512);
+        const int seg = 128 * 512;
+        for (int pos = 0; pos < 3 * seg; pos += 512)
+        {
+            if (pos == seg)     setParam (proc, P::abMorph, 0.0f);
+            if (pos == 2 * seg) setParam (proc, P::abMorph, 1.0f);
+            tone.fill (buf);
+            proc.processBlock (buf, midi);
+            rec.add (buf);
+            head.ppq += 512 * 2.0 / 48000.0;
+        }
+        const auto d = rec.bend();
+        for (int at : { seg, 2 * seg })
+        {
+            const float ref = std::max ({ toneSharp, sharpest (d, at - seg + 24 * 512, at - 512), sharpest (d, at + 48 * 512, at + seg - 512) });
+            const float r = sharpest (d, at - 16, at + 40 * 512) / ref;
+            worst = std::max (worst, r);
+            fails += r < kKnobLimit ? 0 : 1;
+            if (! (r < kKnobLimit) || verboseStatic()) std::printf ("  morph %d <-> %d: %.2f\n", pr[0], pr[1], r);
+        }
+    }
+    std::printf ("Morph jumps: %d clicked, worst %.2f (limit %.2f)\n", fails, worst, kKnobLimit);
+    return fails;
+}
+
 int checkStatic()
 {
     int fails = checkChangeTime();
@@ -862,32 +1297,35 @@ int checkStatic()
 
     GyreProcessor probe;
     const auto& entries = probe.presets.getEntries();
-    float worstWrap = 0.0f, worstGap = 0.0f, worstAnchor = 0.0f, worstWhirl = 0.0f;
+    float worstWrap = 0.0f, worstGap = 0.0f, worstAnchor = 0.0f, worstWhirl = 0.0f, worstStrike = 0.0f;
     int wrapFails = 0, toggleFails = 0, presets = 0;
     for (int i = 0; i < entries.size(); ++i)
     {
         if (entries[i].factoryIndex < 0) continue;
         ++presets;
         const float wrap = loopSpike (i, false), gap = loopSpike (i, true);
-        const float anchor = toggleSpike (i, P::anchor), whirl = toggleSpike (i, P::whirl);
+        const float anchor = toggleSpike (i, P::anchor), whirl = toggleSpike (i, P::whirl), strike = toggleSpike (i, P::strikePad);
+        worstStrike = std::max (worstStrike, strike);
         worstWrap = std::max (worstWrap, wrap); worstGap = std::max (worstGap, gap);
         worstAnchor = std::max (worstAnchor, anchor); worstWhirl = std::max (worstWhirl, whirl);
         // Toggles: 1.5, not 1.25. A moving phaser's settled sound varies between two
         // stretches of itself, so 1.25 would leave no margin; 1.5 is that spread plus 25%
         // (the family standard).
-        const bool badLoop = wrap >= 2.5f || gap >= 2.5f, badToggle = anchor >= kToggleLimit || whirl >= kToggleLimit;
+        const bool badLoop = wrap >= 2.5f || gap >= 2.5f, badToggle = anchor >= kToggleLimit || whirl >= kToggleLimit || strike >= kToggleLimit;
         wrapFails += badLoop ? 1 : 0;
         toggleFails += badToggle ? 1 : 0;
         if (badLoop || badToggle || verboseStatic())
-            std::printf ("  %-4s %-22s wrap %6.2f  restart %6.2f  anchor %6.2f  whirl %6.2f\n",
-                         badLoop || badToggle ? "FAIL" : "ok", entries[i].name.toRawUTF8(), wrap, gap, anchor, whirl);
+            std::printf ("  %-4s %-22s wrap %6.2f  restart %6.2f  anchor %6.2f  whirl %6.2f  strike %6.2f\n",
+                         badLoop || badToggle ? "FAIL" : "ok", entries[i].name.toRawUTF8(), wrap, gap, anchor, whirl, strike);
     }
     std::printf ("loops: %d of %d presets clicked, worst wrap %.2f, worst restart %.2f (limit 2.5)\n",
                  wrapFails, presets, worstWrap, worstGap);
-    std::printf ("Whirl/Anchor: %d of %d presets clicked, worst Anchor %.2f, worst Whirl %.2f (limit 1.5)\n",
-                 toggleFails, presets, worstAnchor, worstWhirl);
+    std::printf ("Whirl/Anchor/Strike: %d of %d presets clicked, worst Anchor %.2f, worst Whirl %.2f, worst Strike %.2f (limit 1.5)\n",
+                 toggleFails, presets, worstAnchor, worstWhirl, worstStrike);
     fails += wrapFails + toggleFails;
     fails += checkResets();
+    fails += checkKnobs();
+    fails += checkMorphJump();
     std::printf ("%s\n", fails == 0 ? "STATIC CHECK PASSED" : "STATIC CHECK FAILED");
     return fails == 0 ? 0 : 1;
 }
@@ -1106,6 +1544,118 @@ int renderAll (const char* dir)
     return 0;
 }
 
+// 1.1: host the built VST3 and ask it what a host asks. MIDI Learn only works
+// if the plug-in declares a MIDI (event) input; without one, hosts never send it MIDI.
+int checkHosted (const juce::File& bundle)
+{
+    juce::VST3PluginFormat format;
+    juce::OwnedArray<juce::PluginDescription> found;
+    format.findAllTypesForFile (found, bundle.getFullPathName());
+    if (found.isEmpty())
+    {
+        std::printf ("FAILED: no VST3 plug-in found in %s\n", bundle.getFullPathName().toRawUTF8());
+        return 1;
+    }
+    juce::String error;
+    auto instance = format.createInstanceFromDescription (*found[0], 48000.0, 512, error);
+    if (instance == nullptr)
+    {
+        std::printf ("FAILED: the host could not load %s (%s)\n", found[0]->name.toRawUTF8(), error.toRawUTF8());
+        return 1;
+    }
+    const bool midiIn = instance->acceptsMidi();
+    std::printf ("%s %s (VST3 %s): MIDI input %s, audio in %d / out %d\n", midiIn ? "ok" : "FAILED",
+                 found[0]->name.toRawUTF8(), found[0]->version.toRawUTF8(), midiIn ? "yes" : "NO (MIDI Learn cannot receive MIDI)",
+                 instance->getTotalNumInputChannels(), instance->getTotalNumOutputChannels());
+    if (! midiIn) return 1;
+
+    // End to end: a session with CC 74 learned onto a knob, loaded into the hosted VST3; a CC
+    // sent through the host's MIDI buffer must move that knob.
+    GyreProcessor local;
+    const int param = local.hostIndex (0);
+    local.midiLearn.startLearning (param);
+    local.midiLearn.handleCc (74, 0);
+    juce::MemoryBlock session, hostState;
+    local.getStateInformation (session);
+    // A VST3 host keeps the plug-in's own state inside its "IComponent" entry: put the session there.
+    instance->getStateInformation (hostState);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (hostState.getData(), (int) hostState.getSize());
+    auto* component = xml != nullptr ? xml->getChildByName ("IComponent") : nullptr;
+    if (component == nullptr)
+    {
+        std::printf ("FAILED: unexpected host state format\n");
+        return 1;
+    }
+    component->deleteAllTextElements();
+    component->addTextElement (session.toBase64Encoding());
+    juce::MemoryBlock withSession;
+    juce::AudioProcessor::copyXmlToBinary (*xml, withSession);
+    instance->setStateInformation (withSession.getData(), (int) withSession.getSize());
+    instance->prepareToPlay (48000.0, 512);
+    auto* hostParam = instance->getParameters()[param];
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+    const float before = hostParam->getValue();
+    juce::AudioBuffer<float> audio (juce::jmax (instance->getTotalNumInputChannels(), instance->getTotalNumOutputChannels()), 512);
+    for (int cc : { 127, 0 })
+    {
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::controllerEvent (1, 74, cc), 0);
+        audio.clear();
+        instance->processBlock (audio, midi);
+        float now = hostParam->getValue();
+        for (int wait = 0; wait < 20 && std::abs (now - (cc == 127 ? 1.0f : 0.0f)) >= 0.02f; ++wait)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);   // the plug-in applies CCs on its timer
+            now = hostParam->getValue();
+        }
+        const bool moved = std::abs (now - (cc == 127 ? 1.0f : 0.0f)) < 0.02f;
+        std::printf ("%s CC 74 = %3d through the host: \"%s\" %.3f -> %.3f\n", moved ? "ok" : "FAILED", cc,
+                     hostParam->getName (64).toRawUTF8(), before, now);
+        if (! moved) return 1;
+    }
+    instance->releaseResources();
+
+    // The Key input, through the host: with Kick Throw loaded, kicks on the sidechain must change
+    // what a steady tone sounds like, and connecting a silent sidechain must not.
+    for (int i = 0; i < local.presets.getEntries().size(); ++i)
+        if (local.presets.getEntries()[i].name == "Kick Throw") local.presets.load (i);
+    session.reset();
+    local.getStateInformation (session);
+    component->deleteAllTextElements();
+    component->addTextElement (session.toBase64Encoding());
+    juce::AudioProcessor::copyXmlToBinary (*xml, withSession);
+    std::vector<float> out[2];
+    for (int kicks = 0; kicks < 2; ++kicks)
+    {
+        auto plug = format.createInstanceFromDescription (*found[0], 48000.0, 512, error);
+        auto layout = plug->getBusesLayout();
+        if (layout.inputBuses.size() < 2) { std::printf ("FAILED: the VST3 has no Key (sidechain) input\n"); return 1; }
+        layout.inputBuses.getReference (1) = juce::AudioChannelSet::stereo();
+        if (! plug->setBusesLayout (layout)) { std::printf ("FAILED: the host could not enable the Key input\n"); return 1; }
+        plug->setStateInformation (withSession.getData(), (int) withSession.getSize());
+        plug->prepareToPlay (48000.0, 512);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+        juce::AudioBuffer<float> buf (4, 512);
+        long n = 0;
+        for (int blk = 0; blk < 200; ++blk)
+        {
+            for (int s = 0; s < 512; ++s, ++n)
+            {
+                const float x = toneAt (n, 220.0, 0.2f) + toneAt (n, 880.0, 0.1f), k = kicks != 0 ? kickAt (n) : 0.0f;
+                buf.setSample (0, s, x); buf.setSample (1, s, x); buf.setSample (2, s, k); buf.setSample (3, s, k);
+            }
+            juce::MidiBuffer none;
+            plug->processBlock (buf, none);
+            out[kicks].insert (out[kicks].end(), buf.getReadPointer (0), buf.getReadPointer (0) + 512);
+        }
+        plug->releaseResources();
+    }
+    double diff = 0.0;
+    for (size_t i = 24000; i < out[0].size(); ++i) diff = std::max (diff, (double) std::abs (out[1][i] - out[0][i]));
+    const bool keyWorks = diff > 0.03;
+    std::printf ("%s Key input through the host: kicks move the sound by %.3f\n", keyWorks ? "ok" : "FAILED", diff);
+    return keyWorks ? 0 : 1;
+}
 } // namespace
 
 int main (int argc, char** argv)
@@ -1119,6 +1669,9 @@ int main (int argc, char** argv)
                          argc > 5 ? juce::String (argv[5]).getIntValue() : -1);
     if (mode == "presets") return checkPresets();
     if (mode == "state")   return checkState();
+    if (mode == "play")    return checkPlay();
+    if (mode == "host" && argc > 2) return checkHosted (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]));
+    if (mode == "static-knobs") return checkKnobs() + checkMorphJump() == 0 ? 0 : 1;
     if (mode == "static")  return checkStatic();
     if (mode == "static-times") return checkChangeTime();
     if (mode == "static-resets") return checkResets() == 0 ? 0 : 1;
@@ -1127,11 +1680,19 @@ int main (int argc, char** argv)
         return staticPair (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
     if (mode == "static-render" && argc > 3)
         return renderOne (juce::String (argv[2]).getIntValue(), argv[3]);
+    if (mode == "static-strike")
+    {
+        GyreProcessor probe;
+        for (int i = 0; i < probe.presets.getEntries().size(); ++i)
+            if (const float r = toggleSpike (i, P::strikePad); r >= 1.0f)
+                std::printf ("%2d %-22s %.2f\n", i, probe.presets.getEntries()[i].name.toRawUTF8(), r);
+        return 0;
+    }
     if (mode == "static-toggle" && argc > 2)
         return toggleOne (juce::String (argv[2]).getIntValue());
     if (mode == "static-bisect" && argc > 3)
         return staticBisect (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
 
-    std::printf ("usage: gyre_check snapshot <out.png> [width] [easy|easy-whirl|easy-anchor|core|motion|mod|global] [preset] | presets | state | static | static-pair <a> <b>\n");
+    std::printf ("usage: gyre_check snapshot <out.png> [width] [easy|easy-whirl|easy-anchor|easy-browser|core|motion|play|mod|global] [preset] | presets | state | play | static | static-pair <a> <b>\n");
     return 2;
 }

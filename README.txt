@@ -3,22 +3,22 @@ GYRE
 
 A phaser with a current. Swing it, or let it rise forever.
 
-Gyre is a phaser from LowKei Audio. It does everything a classic phaser does (the warm studio sweep, the bouncy four-stage pedal, the throbbing vibe) and then goes further. Rise and Fall turn it into the Vortex, a sweep that climbs or falls endlessly and never arrives. Keel keeps your bass completely dry, so Gyre is safe on full mixes and 808s. Two performance buttons, WHIRL and ANCHOR, spin the current up or stop it dead for drops and transitions.
+Gyre is a phaser from LowKei Audio. It does everything a classic phaser does (the warm studio sweep, the bouncy four-stage pedal, the throbbing vibe) and then goes further. Rise and Fall turn it into the Vortex, a sweep that climbs or falls endlessly and never arrives. Keel keeps your bass completely dry, so Gyre is safe on full mixes and 808s. Two performance buttons, WHIRL and ANCHOR, spin the current up or stop it dead for drops and transitions. New in 1.1, Tuned Sweep makes the resonance land on the notes of your song's key, and Strike lets hits play the sweep.
 
 - Formats: VST3 and CLAP (Windows), plus a Windows standalone app. AU is added automatically if built on a Mac.
 - Hosts: Serato Studio, FL Studio and Ableton Live load the VST3. FL Studio, Bitwig Studio and Reaper also load the CLAP.
-- Views: Easy (every preset playable in seconds) and Pro (the core, motion, step pattern, modulation matrix and global settings).
-- Presets: 44 factory presets in 9 categories, each with its four macros assigned.
-- Version: 1.0.1
+- Views: Easy (every preset playable in seconds) and Pro (the core, motion, step pattern, Tuned Sweep, Strike, sidechain, MIDI, modulation matrix and global settings).
+- Presets: 64 factory presets in 13 categories, each with its four macros assigned.
+- Version: 1.1.0
 
-1.0.1 removes the static heard when your DAW stops, seeks or loops while Gyre is ringing. Hosts reset a plug-in at those moments (Serato Studio does it on every loop restart), and Gyre used to clear its stages and feedback right there, which made a loud click. Now the tails ring on naturally. If you would rather they fade out when you press stop, turn on the new Clear on Stop switch on the GLOBAL page. Every preset sounds exactly as it did in 1.0.0, and your projects and presets are unchanged.
+1.1.0 adds Tuned Sweep, Strike, a Key (sidechain) input, Mid/Side phasing, A/B Morph, MIDI Learn and MIDI pads, a searchable preset browser with favorites, and 20 new presets. All 44 earlier presets sound exactly as they did in 1.0.1, sample for sample, and projects made with earlier versions open with every new feature off. Because Gyre now has a sidechain and a MIDI input, rescan your plug-ins once after updating.
 
 
 
 INSTALL (WINDOWS)
 -----------------
 
-1. Download Gyre-1.0.1-Windows-Setup.exe from the repository's Releases page.
+1. Download Gyre-1.1.0-Windows-Setup.exe from the repository's Releases page.
 2. Run it and choose VST3 and CLAP plug-ins and standalone app or Plug-ins only. The installer places the VST3 in C:\Program Files\Common Files\VST3 and the CLAP in C:\Program Files\Common Files\CLAP, the standard folders every supported DAW scans, and adds Start menu shortcuts for the app and this guide.
 3. Rescan in your DAW:
 
@@ -50,6 +50,11 @@ The Current is what moves the notches:
 - Swing sweeps them up and down around Freq, with any of eight shapes, including your own 16-step pattern.
 - Rise and Fall are the Vortex. Three phasers run a third of a turn apart. Each one sweeps up (or down) through the range while it fades in and back out, so there is always one arriving as another leaves. The result is a sweep that rises or falls forever, the audio cousin of a barber's pole.
 
+Two features in 1.1 change what the sweep listens to:
+
+- Tuned Sweep bends the sweep so its resonance lands on the notes of a scale. Gyre works out exactly where the phaser rings for the stages, character and feedback you have chosen, and steers that peak onto each note.
+- Strike listens for hits. Each hit can restart the sweep, play it once, or throw the notches up and let them fall back.
+
 
 
 EASY VIEW: PLAY IT IN TEN SECONDS
@@ -68,9 +73,16 @@ EASY VIEW: PLAY IT IN TEN SECONDS
   WHIRL:  Spins the current up (up to 16 times faster, never past 20 Hz), like a rotating speaker going fast, and pushes the feedback a little. Let go and it coasts back down. When synced, it glides back onto the beat afterwards.
   HOLD / LATCH:  Under each button. Hold: engaged only while pressed. Latch: click on, click off. Right-click a button for the same choice.
   Macros:  Swirl (more resonance and depth), Motion (a free current turns faster; a synced one sweeps deeper and wider), Color (drive, stage spread and a brighter tone), Width (the sides sweep further apart and the image widens). Every preset assigns all four.
+  Tuned Sweep, Key, Scale:  Turn it on, set Key to your song's key and pick a Scale. The sweep now leans into those notes, and the display shows the note it is on. The more Feedback, the clearer the notes.
+  Strike:  What each hit does. Restart: the sweep starts again. Once: one sweep per hit, then it waits. Throw: the notches jump and fall back.
+  Listens to:  Input: Strike and the Envelope follow this track. Key: they follow the sidechain.
   Mix / Output:  Dry/phased blend and final level.
 
-The bar at the top has the preset browser (click the name for a categorised menu, or use the arrows), SAVE, A/B compare (right-click to copy), and the dice: Spin, a random but always musical current.
+The bar at the top has the preset browser (click the name), arrows to step through presets, SAVE, A/B with Morph, and the dice: Spin, a random but always musical current.
+
+Preset browser: type to search names, categories and descriptions. Click a preset to hear it, double-click to load it and close. Click a star to add a favorite. The up and down arrow keys step through the results. Right-click the preset name for a quick menu with Copy A to B.
+
+A/B Morph: click B (it starts as a copy of A), change the sound, then drag Morph to glide every knob between the two. Automate Morph for transitions. Switches and lists, such as Character and Stages, stay as they are in the slot you clicked last.
 
 
 
@@ -100,15 +112,74 @@ MOTION page
   Envelope:  Your playing moves the notches. Envelope sets how far (up to 4 octaves): + louder sweeps up, - louder sweeps down. Attack, Release and Gain shape the follower.
   Steps:  Drag across the bars to draw where the notches sit on each step; double-click a bar to reset it. Steps sets the pattern length (1 to 16), Glide slides between steps. The playing step glows.
 
+PLAY page
+~~~~~~~~~
+
+Tuned Sweep
+
+  On, Key, Scale:  As in the Easy view. Thirteen scales, from Major and Minor to Blues, chord tones, octaves and Chromatic. Key belongs to your song: presets, Spin and A/B leave it as you set it.
+  Glide:  How the sweep travels. 0% steps from note to note, 100% is a smooth sweep that only leans into the notes. Whenever the sweep stands still (a held step, or Anchor) it settles exactly on the nearest note.
+  Feedback:  The same knob as on CORE. Tuned Sweep needs resonance: try 70% or more.
+  The note strip:  The lit notes are the ones the sweep lands on, and the bright one is where it is now. Click a note to make it the key.
+
+The tuned note is the resonance nearest the centre of the sweep. More stages add other peaks around it, so 4 to 8 stages with a low Spread sound the most melodic. With 2 stages there is no peak to tune, so the notch is tuned instead.
+
+Strike
+
+  On each hit:  Off, Restart, Once or Throw (see the Easy view).
+  Sensitivity:  How small a hit still counts. Turn it down if Strike fires between the beats.
+  Throw, Fall:  Throw only: how far each hit throws the notches (up or down, to 4 octaves), and how long they take to fall back.
+  STRIKE:  A hit by hand. Click it, automate Strike Pad, or play it from MIDI. It works in every mode, even with Strike off.
+
+Key input and stereo
+
+  Listens to:  Input or Key (the sidechain), for the Envelope and Strike. With no sidechain connected they follow this track, so Sidechain presets still work.
+  Phase on:  Stereo: everything. Mid: only the middle (voice, kick, bass). Sides: only the sides, with the middle untouched. Mid and Sides need a stereo sound to split.
+
+MIDI
+
+  Anchor, Whirl, Strike:  The note that plays each pad (C1, C#1 and D1 by default, notes 36 to 38).
+  PADS ON, HOLD / TOGGLE, channel:  Switch the pads on or off, choose whether a note holds or toggles Anchor and Whirl, and pick a channel.
+  MIDI Learn:  Right-click any knob or performance button, choose MIDI Learn, then move a hardware control. FORGET CCS clears them all.
+
+MIDI settings are saved with your project, never in a preset. Gyre does not pass MIDI on.
+
+Connect a sidechain (Key input)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  FL Studio:  In the Mixer, select Gyre's track, right-click the arrow under the source track and choose Sidechain to this track. Then open Gyre's plug-in options (cog) > Processing and set the sidechain input to that track.
+  Serato Studio (2.1.2 or later):  On Gyre's FX slot, choose the deck, pad or track from the Sidechain input list.
+  Ableton Live:  Open the device's sidechain section (the triangle in the title bar) and choose the source track.
+
+Then set Listens to to Key. The sidechain is never heard; it only drives Strike, the Envelope and the Key Input modulation source.
+
+Send MIDI to Gyre
+~~~~~~~~~~~~~~~~~
+
+  FL Studio:  Open Gyre's plug-in options (cog) and set a MIDI Input port. Add a MIDI Out channel with the same port number. Its notes play the pads and its controllers work with MIDI Learn.
+  Ableton Live:  On a MIDI track, set MIDI To to Gyre's track, then choose Gyre in the list below it.
+  Serato Studio:  Serato Studio does not send MIDI to effects. Use the on-screen buttons, or automate Anchor, Whirl and Strike Pad.
+
 MOD page
 ~~~~~~~~
 
-Two LFOs (seven shapes each, free or synced), the Envelope follower, Drift (random, stepped to gliding) and a 16-slot modulation matrix. Sources: LFO 1, LFO 2, Envelope, Drift, Current (Gyre's own sweep, so you can make other controls move with the notches) and the four macros. Right-click any knob to modulate it from a source, assign it to a macro, or remove its modulation. Modulated knobs show their range and their live position.
+Two LFOs (seven shapes each, free or synced), the Envelope follower, Drift (random, stepped to gliding) and a 16-slot modulation matrix. Sources: LFO 1, LFO 2, Envelope, Drift, Current (Gyre's own sweep, so you can make other controls move with the notches), the four macros, Key Input (the level of the sidechain) and Strike (jumps on each hit, then falls). Right-click any knob to modulate it from a source, assign it to a macro, remove its modulation, or learn a MIDI control. Modulated knobs show their range and their live position.
 
 GLOBAL page
 ~~~~~~~~~~~
 
 Input and Output levels, Mix, Width, Bass Mono, Delta (hear only what Gyre adds), the Safety Limiter (on by default; holds -0.3 dBFS), Whirl spin-up time and depth, Free Tempo for the standalone app, the Random Seed (same seed = same component tolerances and random patterns every time), and Clear on Stop. With Clear on Stop off (the default), the feedback tails keep ringing when your DAW stops, seeks or loops. With it on, they fade out smoothly when you stop (about 80 ms). Presets, Spin and A/B leave this switch as it is, and your project remembers it.
+
+
+
+TRY THIS
+--------
+
+- Pads in key: load Singing Swell, set Key to your song, and hold a chord.
+- A hidden melody: load Pentatonic Steps, then redraw the bars on the MOTION page. Every bar lands on a note of the scale.
+- Snare throws: Snare Throw on a drum bus phases each hit and gets out of the way.
+- Kick moves the pad: load Kick Throw on a pad and send your kick to the Key input.
+- A whole mix: Sides Only Air adds movement at the edges and leaves the voice, kick and bass alone.
 
 
 
@@ -134,18 +205,20 @@ The plugins are written to build/src/Gyre_artefacts/Release/VST3/ and .../Releas
 
 To build the installer locally, install [Inno Setup 6](https://jrsoftware.org/isinfo.php), then from the repository root:
 
-    "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.1 /DBuildDir=..\build installer\Gyre.iss
+    "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.1.0 /DBuildDir=..\build installer\Gyre.iss
 
-The installer is written to installer\Output\. To publish a release, either push a tag such as v1.0.1 (it must match the version in CMakeLists.txt), or push the commit to the release branch: CI builds and verifies it, then creates the v<version> tag and the GitHub Release itself (it refuses a version that is already released).
+The installer is written to installer\Output\. To publish a release, either push a tag such as v1.1.0 (it must match the version in CMakeLists.txt), or push the commit to the release branch: CI builds and verifies it, then creates the v<version> tag and the GitHub Release itself (it refuses a version that is already released).
 
 Verification
 ~~~~~~~~~~~~
 
 The Build workflow runs on pushes to dev and release, on version tags and on demand. A run only passes if all of the following pass:
 
-  DSP tests (gyre_tests):  With no feedback the stages are a true allpass; the response the UI draws matches the audio to within 0.75 dB; four equal stages put notches deeper than 30 dB exactly where the theory says; Inverse turns them into peaks and Vibrato keeps the level; maximum feedback through 24 stages with full drive stays bounded and rings out, for every character; the Vortex weights always sum to one; Keel keeps the bass exactly dry; Anchor freezes the sweep and Whirl spins it up (never past 20 Hz); a synced sweep glides back onto the grid after Whirl; the step pattern plays its values; the limiter holds its ceiling; CPU with 24 stages in the Vortex (about 5% of one core measured). Static regression tests: stage count, character and blend changes, Swing to Vortex, the Vortex wrap, Keel and Bass Mono switching are all click-free, and the Current stays continuous across sync, division and Anchor changes.
+  DSP tests (gyre_tests):  With no feedback the stages are a true allpass; the response the UI draws matches the audio to within 0.75 dB; four equal stages put notches deeper than 30 dB exactly where the theory says; Inverse turns them into peaks and Vibrato keeps the level; maximum feedback through 24 stages with full drive stays bounded and rings out, for every character; the Vortex weights always sum to one; Keel keeps the bass exactly dry; Anchor freezes the sweep and Whirl spins it up (never past 20 Hz); a synced sweep glides back onto the grid after Whirl; the step pattern plays its values; the limiter holds its ceiling; CPU with 24 stages in the Vortex (about 5% of one core measured). Static regression tests: stage count, character and blend changes, Swing to Vortex, the Vortex wrap, Keel and Bass Mono switching are all click-free, and the Current stays continuous across sync, division and Anchor changes. Since 1.1: the tuned resonance lands within 1 cent of the note over 1,320 combinations of character, stages, feedback, blend and pitch; a held sweep settles on a scale note; Strike fires once per hit; Restart and Once are eased and land where they should.
   State checks (gyre_check state):  Save/restore of parameters, steps and the matrix (byte-identical on reload); Whirl and the macros reaching the engine; Anchor holding the sweep in the real processor; undo; 25 random patches all safe; preset data integrity.
-  Static check (gyre_check static):  No clicks or static, measured on the real plug-in over a held tone: every factory preset, six Spin patches, A/B and a project load switched while playing (never sharper than either sound on its own); every preset through a loop wrap and a restart over sound; ANCHOR and WHIRL pressed and released on every preset; a sound change complete within 64 ms (50.7 ms measured). Since 1.0.1 it also plays every preset through a host reset (tails ring on, compared with the same moment without one), KILL, and a reset and a transport stop with Clear on Stop (fade, clear and back in within 96 ms; 81.3 ms measured); Gyre 1.0.0 fails it (all 44 presets, up to 508x).
+  Play checks (gyre_check play):  Key input off, mono and stereo: eight kicks give eight strikes and the key is never heard; Mid leaves the sides untouched and Sides leaves the middle untouched; Drone Tuner rings on a note of the key; Morph is exactly A at 0% and B at 100%; MIDI Learn and the pads; everything restored by a project, and a 1.0.1 project opening with every new feature off.
+  Hosted VST3 (gyre_check host):  The built VST3 loaded in a host: a controller learned in the session moves its knob, and kicks on the sidechain change the sound.
+  Static check (gyre_check static):  No clicks or static, measured on the real plug-in over a held tone: every factory preset, six Spin patches, A/B and a project load switched while playing (never sharper than either sound on its own); every preset through a loop wrap and a restart over sound; ANCHOR and WHIRL pressed and released on every preset; a sound change complete within 64 ms (50.7 ms measured). Since 1.0.1 it also plays every preset through a host reset (tails ring on, compared with the same moment without one), KILL, and a reset and a transport stop with Clear on Stop (fade, clear and back in within 96 ms; 81.3 ms measured); Gyre 1.0.0 fails it (all 44 presets, up to 508x). Since 1.1 it also hits STRIKE on every preset, jumps every knob and switch end to end on four different sounds, and jumps Morph between six pairs of presets.
   Preset check (gyre_check presets):  Every factory preset as saved, with Whirl engaged and with all four macros at 100%: finite, under the ceiling, within a sane level of dry, with decaying tails.
   pluginval, strictness 10:  State save/restore, automation, thread safety, parameter fuzzing and bus layouts.
   Steinberg VST3 validator:  Official VST3 conformance.
@@ -158,15 +231,17 @@ Project layout
 
     src/dsp/            Signal processing, plain C++ (no framework), fully unit-tested
                         Phaser (allpass core, characters, response), Current (the
-                        sweep clock), GyreEngine (cores, Vortex, blend, tone, Keel),
+                        sweep clock), Tuner (Tuned Sweep), Strike (hit detection), GyreEngine (cores, Vortex, blend, tone, Keel),
                         mod sources and the output stage
-    src/presets/        44 factory presets, macro kit, preset manager and randomizer
+    src/presets/        64 factory presets, macro kit, preset manager and randomizer
     src/ui/             Look and feel, controls, the live gyre, step editor, Easy / Pro views
     src/Parameters*     Every parameter defined once in a table
     src/Plugin*.cpp     JUCE processor (control blocks, matrix, Whirl, Vortex) and editor
-    src/state/          Click-free sound changes and thread-safe state (LowKei Audio family)
+    src/state/          Click-free sound changes, thread-safe state, MIDI Learn and the MIDI
+                        pads (LowKei Audio family)
     tests/              Catch2 DSP and static (click) regression tests
-    tools/Check.cpp     Headless state checks, preset audio check, static (click) check
+    tools/Check.cpp     Headless state, play and hosted-VST3 checks, preset audio check,
+                        static (click) check
                         and UI snapshots
     tools/make_docs.py  Regenerates README.txt and docs/README.pdf
     installer/          Inno Setup script for the Windows installer (built by CI)
@@ -195,7 +270,11 @@ TROUBLESHOOTING
   The phasing is too thin on bass or kicks:  Raise Keel (try 120 to 200 Hz). Everything below it stays dry.
   The sweep is too resonant or whistles:  Lower Feedback, or turn it negative for a hollow sound instead of a whistle.
   Rise or Fall sounds like a normal sweep:  Give the Vortex room: a Depth of 4 octaves or more, and a slow Speed (0.05 to 0.2 Hz).
-  Nothing moves:  Check that ANCHOR is not latched, and that Depth is above 0 (or Envelope is set).
+  Nothing moves:  Check that ANCHOR is not latched, that Depth is above 0 (or Envelope is set), and that Strike is not on Once (it waits for a hit).
+  Tuned Sweep does not sound tuned:  Raise Feedback to 70% or more, lower Spread, use 4 to 8 stages and check Key. A lower Glide makes the notes clearer.
+  Strike fires too often, or not at all:  Change Sensitivity on the PLAY page. If Listens to is on Key, check that the sidechain is playing (the PLAY page shows its level).
+  Morph does nothing:  Click B and change the sound first, so there is something to morph to.
+  The Key input or MIDI is missing after an update:  Rescan your plug-ins. In a project saved with an older version, remove Gyre and add it again if the sidechain is still not offered.
   The phaser keeps ringing after I press stop:  That is the default, so tails never cut off with a click. Turn on Clear on Stop on the GLOBAL page to have them fade out when you stop.
   Synced motion does not follow the tempo in the standalone app:  The app has no song tempo; set Free Tempo on the GLOBAL page.
   Interface too big or too small:  Drag the bottom-right corner (70% to 200%). The size is saved with your project.

@@ -15,6 +15,10 @@
 //
 // Stereo: Linked = the right channel runs `stereoPhase` cycles ahead;
 //         Counter = the right channel turns the other way (mirrored position).
+//
+// Strike (1.1): strike() starts the sweep again from the top of the next cycle (so
+// S&H and Random pick a new value and Steps goes back to step 1). The jump is eased
+// over ~50 ms. `once` rests at the end of a cycle until the next strike.
 
 #include "Module.h"
 
@@ -42,6 +46,7 @@ struct CurrentParams
     bool anchor = false;
     float whirl = 0.0f;          // 0..1 (already ramped)
     float whirlDepth = 0.8f;
+    bool once = false;           // Strike's Once: one sweep per hit
     std::uint32_t seed = 1;
 };
 
@@ -58,7 +63,17 @@ public:
         valueL = valueR = 0.0f;
         posL = posR = 0.0;
         primed = false;
+        struck = wasOnce = restNow = false;
+        lockBase = 0.0;
+        jumpT = -1.0;
     }
+
+    // Start the sweep again on the next advance().
+    void strike() noexcept { struck = true; }
+    // With Once: wait for the first hit at the start of the sweep (a new sound, unheard).
+    void rest() noexcept { restNow = true; }
+    // Back to the host grid (Strike switched off, or playback starting).
+    void releaseLock() noexcept { lockBase = 0.0; }
 
     void armGlide() noexcept { glide.arm(); }
 
@@ -117,28 +132,72 @@ public:
         }
         else if (mult > 1.0)
             extra += (mult - 1.0) * inc * n;        // spin faster
-        else if (p.sync && extra != 0.0)
+        else if (p.sync && extra != 0.0 && ! p.once)
         {
-            const double target = std::round (extra);   // whole cycles: back on the grid
+            // Whole cycles: back on the grid (or, after a Strike, on the hit).
+            const double target = lockBase + std::round (extra - lockBase);
             extra = target + (extra - target) * std::exp (-(double) n / (0.4 * t.sampleRate));
             if (std::abs (extra - target) < 1.0e-6) extra = target;
         }
         if (! p.sync && std::abs (extra) > 1.0e6) extra -= std::floor (extra);
 
+        // Strike: from here the clock counts from the hit. Anchored, a hit does nothing.
+        if (p.once && ! wasOnce) onceEnd = std::floor (clockPos + extra) + 1.0;   // finish this sweep, then wait
+        if (p.once && restNow) { extra = std::ceil (clockPos + extra - 1.0e-6) - clockPos; onceEnd = clockPos + extra; }
+        restNow = false;
+        wasOnce = p.once;
+        const bool jump = struck && ! p.anchor;
+        struck = false;
+        const double before = clockPos + extra;
+        if (jump)
+        {
+            const double start = std::ceil (before - 1.0e-6);
+            extra = start - clockPos;
+            lockBase = extra;
+            onceEnd = start + 1.0;
+        }
+        else if (p.once && ! p.anchor && before > onceEnd)
+            extra = onceEnd - clockPos;                     // the sweep is over: rest here
+
         anchored = p.anchor;
         const double pos = clockPos + extra;
-        lastPos = pos + (p.anchor ? 0.0 : inc * mult * n);
+        const bool resting = p.once && pos >= onceEnd;
+        lastPos = pos + (p.anchor || resting ? 0.0 : inc * mult * n);
         lastSync = p.sync;
         lastBeats = beats;
         primed = true;
 
         // Direction and stereo.
         const double dir = p.motion == Motion::fall ? -1.0 : 1.0;
+        const double oldPosL = posL;
+        const float oldL = valueL, oldR = valueR;
         posL = dir * pos;
         posR = p.counter ? -posL + (double) p.stereoPhase : posL + (double) p.stereoPhase;
         valueL = shapeAt (p, posL);
         valueR = shapeAt (p, posR);
-        speedHz = (float) (p.anchor ? 0.0 : base * mult);
+
+        // Ease the jump: carry what was playing over into the new sweep for a moment
+        // (critically damped, tau 12 ms). Swing eases the value, the Vortex its position.
+        if (jump)
+        {
+            jumpT = 0.0;
+            jumpL = oldL - valueL;
+            jumpR = oldR - valueR;
+            jumpPos = oldPosL - posL;
+            jumpPos -= std::round (jumpPos);   // the short way round
+        }
+        if (jumpT >= 0.0)
+        {
+            const double x = jumpT / 0.012;
+            const double k = (1.0 + x) * std::exp (-x);
+            valueL += (float) k * jumpL;
+            valueR += (float) k * jumpR;
+            posL += k * jumpPos;
+            posR += p.counter ? -k * jumpPos : k * jumpPos;
+            jumpT += n / t.sampleRate;
+            if (k < 1.0e-4) jumpT = -1.0;
+        }
+        speedHz = (float) (p.anchor || resting ? 0.0 : base * mult);
     }
 
     // Swing values (-1..1) and Vortex positions (cycles) at the block start.
@@ -208,6 +267,10 @@ private:
 
     double freePhase = 0.0, extra = 0.0, lastPos = 0.0, lastBeats = 0.0, held = 0.0;
     bool lastSync = false, primed = false, anchored = false;
+    bool struck = false, wasOnce = false, restNow = false;          // Strike
+    double lockBase = 0.0, onceEnd = 0.0;
+    double jumpT = -1.0, jumpPos = 0.0;            // seconds since the last strike's jump, -1 = none
+    float jumpL = 0.0f, jumpR = 0.0f;
     PhaseGlide glide;
     double posL = 0.0, posR = 0.0;
     float valueL = 0.0f, valueR = 0.0f, speedHz = 0.0f;

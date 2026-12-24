@@ -1,6 +1,7 @@
 #include "Parameters.h"
 #include "dsp/Current.h"
 #include "dsp/Phaser.h"
+#include "dsp/Tuner.h"
 #include "presets/FactoryPresets.h"
 
 #include <unordered_map>
@@ -28,6 +29,16 @@ namespace Choices
         return s;
     }();
     const juce::StringArray lfoShapes     { "Sine", "Triangle", "Saw Up", "Saw Down", "Square", "S&H", "Smooth Rnd" };
+    const juce::StringArray keys          { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    const juce::StringArray scales = []
+    {
+        juce::StringArray s;
+        for (const auto& k : dsp::kScales) s.add (k.name);
+        return s;
+    }();
+    const juce::StringArray strikeModes   { "Off", "Restart", "Once", "Throw" };
+    const juce::StringArray keySources    { "Input", "Key" };
+    const juce::StringArray phaseFields   { "Stereo", "Mid", "Sides" };
 }
 
 namespace
@@ -140,6 +151,31 @@ const std::vector<ParamDef>& table()
         // 1.0.1 (appended last): a setting, not part of a sound.
         v.push_back (B (P::clearStop, "clear_stop", "Clear on Stop", "Clear on Stop", false,
                         "When your DAW stops, fade the tails out instead of letting them ring"));
+        // 1.1 (appended).
+        v.insert (v.end(), {
+        B (P::tuneOn,    "tune",       "Tuned Sweep", "Tuned", false,
+           "The sweep's resonance leans into the notes of your key. The more Feedback, the clearer the notes"),
+        C (P::tuneKey,   "tune_key",   "Tuned Sweep Key", "Key", keys, 0, "Your song's key. Presets, Spin and A/B leave it as you set it"),
+        C (P::tuneScale, "tune_scale", "Tuned Sweep Scale", "Scale", scales, 1, "Which notes the sweep lands on"),
+        F (P::tuneGlide, "tune_glide", "Tuned Sweep Glide", "Glide", 0, 1, 0.7f, 0, U::pct, true,
+           "0% = hard steps from note to note, 100% = a smooth sweep that only leans into the notes"),
+        C (P::strikeMode, "strike", "Strike", "Strike", strikeModes, 0,
+           "What each hit does. Restart: the sweep starts again. Once: one sweep per hit, then it waits. Throw: the notches jump and fall back"),
+        F (P::strikeSens, "strike_sens", "Strike Sensitivity", "Sensitivity", 0, 1, 0.5f, 0, U::pct, false,
+           "How small a hit still counts. Turn it down if Strike fires between the beats"),
+        F (P::strikeAmount, "strike_throw", "Strike Throw", "Throw", -4, 4, 2, 0, U::oct, true,
+           "Throw mode: how far each hit throws the notches, up (+) or down (-), in octaves"),
+        F (P::strikeFall, "strike_fall", "Strike Fall", "Fall", 0.03f, 3, 0.4f, 0.4f, U::sec, false,
+           "Throw mode: how long the notches take to fall back"),
+        B (P::strikePad, "strike_pad", "Strike Pad", "Strike", false,
+           "Strike by hand: click it, automate it or play it from a MIDI note. Works in every mode, even with Strike off"),
+        C (P::keySource, "key_source", "Listens To", "Listens to", keySources, 0,
+           "What the Envelope and Strike follow: this track, or the Key (sidechain) input. With no sidechain connected they follow this track"),
+        C (P::phaseField, "phase_field", "Phase On", "Phase on", phaseFields, 0,
+           "Phase the whole stereo sound, only the middle (voice, kick, bass) or only the sides. Needs a stereo sound to split"),
+        F (P::abMorph, "ab_morph", "A/B Morph", "Morph", 0, 1, 0, 0, U::pct, false,
+           "Glide every knob between A (0%) and B (100%). Automate it for transitions"),
+        });
         return v;
     }();
     return t;
@@ -231,7 +267,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     {
         const auto& d = def (i);
         const float dflt = hostDefault (i);
-        const ParameterID pid { d.id, i >= idx (P::clearStop) ? 2 : 1 };   // 2: added in 1.0.1
+        const ParameterID pid { d.id, i > idx (P::clearStop) ? 3 : (i == idx (P::clearStop) ? 2 : 1) };   // 2: added in 1.0.1, 3: in 1.1
         switch (d.kind)
         {
             case Kind::flt:
@@ -271,12 +307,13 @@ const Section kSections[kNumSections] = {
     { "Motion",     P::motion,    P::envAmount },
     { "Steps",      P::stepCount, P::step16 },
     { "Modulators", P::lfo1Shape, P::driftSmooth },
+    { "Play",       P::tuneOn,    P::phaseField },
 };
 
 const juce::StringArray& sourceNames()
 {
     static const juce::StringArray s { "None", "LFO 1", "LFO 2", "Envelope", "Drift", "Current",
-                                       "Macro 1", "Macro 2", "Macro 3", "Macro 4" };
+                                       "Macro 1", "Macro 2", "Macro 3", "Macro 4", "Key Input", "Strike" };
     return s;
 }
 

@@ -30,12 +30,24 @@ enum class P : int
     driftRate, driftSmooth,
     // ---- 1.0.1: fade the tails out when the host transport stops (a setting, not part of a sound)
     clearStop,
+    // ---- 1.1 (appended; IDs and order are permanent)
+    // Tuned Sweep
+    tuneOn, tuneKey, tuneScale, tuneGlide,
+    // Strike
+    strikeMode, strikeSens, strikeAmount, strikeFall, strikePad,
+    // Key (sidechain) input, Mid/Side
+    keySource, phaseField,
+    // A/B Morph
+    abMorph,
     count
 };
 
 inline constexpr int kNumParams = (int) P::count;
 inline constexpr int idx (P p) noexcept { return (int) p; }
 inline constexpr int kNumSteps = 16;
+// Settings that belong to the project, not to a sound: presets, Spin and A/B keep them.
+// (The song's key, and Morph, which is the A/B control itself.)
+inline constexpr bool isSetting (int i) noexcept { return i == idx (P::clearStop) || i == idx (P::tuneKey) || i == idx (P::abMorph); }
 inline P stepParam (int i) noexcept { return (P) (idx (P::step1) + juce::jlimit (0, kNumSteps - 1, i)); }
 
 enum class Kind { flt, boolean, choice, integer };
@@ -62,7 +74,7 @@ int findParam (const juce::String& id);   // -1 if unknown
 
 namespace Choices
 {
-    extern const juce::StringArray characters, stages, blends, motions, currentShapes, stereoModes, divisions, lfoShapes;
+    extern const juce::StringArray characters, stages, blends, motions, currentShapes, stereoModes, divisions, lfoShapes, keys, scales, strikeModes, keySources, phaseFields;
 }
 
 // Text shown for a value of a parameter (used by the host and the UI).
@@ -77,12 +89,13 @@ struct Section
     const char* name;
     P first, last;
 };
-inline constexpr int kNumSections = 5;
+inline constexpr int kNumSections = 6;
 extern const Section kSections[kNumSections];
 
 // ---------------------------------------------------------------------------
 // Modulation sources for the matrix. "Current" is Gyre's own sweep (left channel).
-enum class Src : int { none = 0, lfo1, lfo2, env, drift, current, macro1, macro2, macro3, macro4, count };
+enum class Src : int { none = 0, lfo1, lfo2, env, drift, current, macro1, macro2, macro3, macro4,
+                         key, strike, count };   // 1.1, appended: saved matrices store these numbers
 inline constexpr int kNumSources = (int) Src::count;
 const juce::StringArray& sourceNames();
 inline bool isBipolar (Src s) noexcept { return s == Src::lfo1 || s == Src::lfo2 || s == Src::drift || s == Src::current; }

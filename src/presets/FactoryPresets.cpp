@@ -1,6 +1,8 @@
 #include "FactoryPresets.h"
 #include "../dsp/Current.h"
 #include "../dsp/Phaser.h"
+#include "../dsp/Strike.h"
+#include "../dsp/Tuner.h"
 
 namespace gyre
 {
@@ -49,6 +51,10 @@ namespace St { enum { s2 = 0, s4, s6, s8, s10, s12, s16, s20, s24 }; }
 namespace Bl { enum { phase = 0, inverse, vibrato }; }
 namespace Mo { enum { swing = 0, rise, fall }; }
 namespace Sh { enum { sine = 0, tri, rampUp, rampDown, square, sh, smooth, steps }; }
+namespace Sc { enum { major = 0, minor, majPent, minPent, blues, harm, dorian, mixo, majChord, minChord, fifths, octaves, chromatic }; }   // Tuner.h
+namespace Hit { enum { off = 0, restart, once, throwIt }; }
+namespace Fd { enum { stereo = 0, mid, sides }; }
+constexpr float fromKey = 1.0f;   // Listens to: Key
 namespace Lfo { enum { sine = 0, tri, sawUp, sawDown, square, sh, smooth }; }
 
 constexpr float on = 1.0f;
@@ -270,6 +276,106 @@ std::vector<FactoryPreset> build()
         { { P::stages, St::s10 }, { P::freq, 900.0f }, { P::depth, 1.2f }, { P::feedback, 0.6f }, { P::curRate, 4.0f },
           { P::lfo1Rate, 0.07f }, { P::stereoPhase, 90.0f } },
         { { Src::lfo1, P::freq, 0.3f } } });
+
+    // ---------------------------------------------------------------- 1.1
+    // New presets go after the old ones, so saved positions in the list never move.
+    // Set your song's Key once: presets leave it alone.
+
+    // ======================================================================= Tuned
+    v.push_back ({ "Singing Swell", "Tuned",
+        "A slow sweep that leans into every note of your key. Set Key to your song, then play pads through it.",
+        { { P::outGain, 3.5f }, { P::tuneOn, on }, { P::tuneScale, Sc::minor }, { P::tuneGlide, 0.75f }, { P::stages, St::s8 }, { P::freq, 700.0f },
+          { P::depth, 2.6f }, { P::feedback, 0.8f }, { P::spread, 0.0f }, { P::curRate, 0.12f }, { P::stereoPhase, 40.0f } } });
+    v.push_back ({ "Pentatonic Steps", "Tuned",
+        "Sixteenth steps that always land on pentatonic notes: a melody hiding inside your chords. Redraw it on MOTION.",
+        join ({ { P::tuneOn, on }, { P::tuneScale, Sc::minPent }, { P::tuneGlide, 0.1f }, { P::curShape, Sh::steps }, { P::curSync, on },
+                { P::curDiv, Div::d16 }, { P::stepGlide, 0.05f }, { P::stages, St::s8 }, { P::spread, 0.0f }, { P::freq, 900.0f },
+                { P::depth, 2.6f }, { P::feedback, 0.86f }, { P::stereoPhase, 0.0f } },
+              pattern ({ 0.05f, 0.4f, 0.25f, 0.65f, 0.4f, 0.85f, 0.65f, 0.5f, 0.05f, 0.4f, 0.55f, 0.75f, 1.0f, 0.75f, 0.5f, 0.25f })) });
+    v.push_back ({ "Chord Climber", "Tuned",
+        "The Vortex climbs the notes of a minor chord forever. Endless tension that stays in tune.",
+        { { P::tuneOn, on }, { P::tuneScale, Sc::minChord }, { P::tuneGlide, 0.45f }, { P::motion, Mo::rise }, { P::character, Ch::clean },
+          { P::stages, St::s8 }, { P::spread, 0.0f }, { P::freq, 800.0f }, { P::depth, 4.0f }, { P::feedback, 0.82f }, { P::curRate, 0.07f },
+          { P::stereoPhase, 20.0f } } });
+    v.push_back ({ "Octave Bells", "Tuned",
+        "Random steps that only ever land on the root and fifth. Glassy accents over drums or keys.",
+        { { P::tuneOn, on }, { P::tuneScale, Sc::fifths }, { P::tuneGlide, 0.0f }, { P::curShape, Sh::sh }, { P::curSync, on },
+          { P::curDiv, Div::d8 }, { P::character, Ch::clean }, { P::stages, St::s8 }, { P::spread, 0.0f }, { P::freq, 1300.0f }, { P::depth, 4.0f },
+          { P::feedback, 0.88f }, { P::stereoPhase, 180.0f }, { P::mix, 0.8f } } });
+    v.push_back ({ "Drone Tuner", "Tuned",
+        "Stands still on one note of your key. Turn Freq to walk it up and down the scale like a resonator.",
+        { { P::outGain, 3.5f }, { P::tuneOn, on }, { P::tuneScale, Sc::minPent }, { P::tuneGlide, 0.3f }, { P::depth, 0.0f }, { P::freq, 440.0f },
+          { P::character, Ch::clean }, { P::stages, St::s8 }, { P::spread, 0.0f }, { P::feedback, 0.92f }, { P::stereoPhase, 0.0f } } });
+    v.push_back ({ "Blues Wah", "Tuned",
+        "Your playing sweeps through blues notes: a wah that never lands on a wrong one.",
+        { { P::tuneOn, on }, { P::tuneScale, Sc::blues }, { P::tuneGlide, 0.6f }, { P::depth, 0.0f }, { P::envAmount, 0.6f }, { P::freq, 320.0f },
+          { P::stages, St::s4 }, { P::spread, 0.0f }, { P::feedback, 0.82f }, { P::envAttack, 8.0f }, { P::envRelease, 260.0f }, { P::envGain, 9.0f },
+          { P::stereoPhase, 0.0f }, { P::drive, 0.15f } } });
+    v.push_back ({ "Slow Aurora", "Tuned",
+        "A wide, wandering shimmer on major pentatonic notes, different on each side. Ambient pads and guitars.",
+        { { P::tuneOn, on }, { P::tuneScale, Sc::majPent }, { P::tuneGlide, 0.85f }, { P::curShape, Sh::smooth }, { P::curRate, 0.18f },
+          { P::stages, St::s12 }, { P::spread, 0.02f }, { P::freq, 1100.0f }, { P::depth, 3.2f }, { P::feedback, 0.78f }, { P::stereoPhase, 180.0f },
+          { P::width, 1.25f }, { P::keel, 140.0f } } });
+
+    // ======================================================================= Strike
+    v.push_back ({ "Restart Swirl", "Strike",
+        "Every hit starts the sweep again from the same place, so each chord or drum hit gets the same swirl.",
+        { { P::outGain, 1.0f }, { P::strikeMode, Hit::restart }, { P::strikeSens, 0.5f }, { P::curShape, Sh::rampDown }, { P::curRate, 0.9f }, { P::stages, St::s8 },
+          { P::freq, 900.0f }, { P::depth, 3.6f }, { P::feedback, 0.6f }, { P::stereoPhase, 30.0f } } });
+    v.push_back ({ "One Shot Dive", "Strike",
+        "One dive per hit, then it waits for the next. Made for snares, claps and stabs.",
+        { { P::outGain, 1.5f }, { P::strikeMode, Hit::once }, { P::curShape, Sh::rampDown }, { P::curRate, 1.6f }, { P::stages, St::s12 }, { P::freq, 1100.0f },
+          { P::depth, 4.5f }, { P::feedback, 0.72f }, { P::stereoPhase, 0.0f } } });
+    v.push_back ({ "Snare Throw", "Strike",
+        "Hits throw the notches up two octaves and they fall straight back: a phased crack on every snare.",
+        { { P::strikeMode, Hit::throwIt }, { P::strikeAmount, 2.2f }, { P::strikeFall, 0.3f }, { P::freq, 600.0f }, { P::depth, 0.6f },
+          { P::curRate, 0.2f }, { P::stages, St::s6 }, { P::feedback, 0.65f }, { P::stereoPhase, 40.0f } } });
+    v.push_back ({ "Zap Drop", "Strike",
+        "A fast, resonant fall from high above on every hit. Laser drums.",
+        { { P::strikeMode, Hit::throwIt }, { P::strikeAmount, 2.4f }, { P::strikeFall, 0.2f }, { P::freq, 600.0f }, { P::depth, 0.4f }, { P::curRate, 0.3f },
+          { P::character, Ch::clean }, { P::stages, St::s12 }, { P::spread, 0.0f }, { P::feedback, 0.8f }, { P::stereoPhase, 0.0f } } });
+    v.push_back ({ "Tuned Pluck", "Strike",
+        "Each note throws the resonance up and lets it fall back down the scale, step by step.",
+        { { P::outGain, 2.5f }, { P::strikeMode, Hit::throwIt }, { P::strikeAmount, 2.5f }, { P::strikeFall, 0.9f }, { P::tuneOn, on }, { P::tuneScale, Sc::minPent },
+          { P::tuneGlide, 0.35f }, { P::freq, 520.0f }, { P::depth, 0.0f }, { P::stages, St::s8 }, { P::spread, 0.0f }, { P::feedback, 0.84f },
+          { P::stereoPhase, 0.0f } } });
+    v.push_back ({ "New Weather", "Strike",
+        "Every hit picks a new random place for the notches and holds it. No two bars alike.",
+        { { P::strikeMode, Hit::restart }, { P::curShape, Sh::sh }, { P::curRate, 0.05f }, { P::stages, St::s10 }, { P::freq, 1000.0f },
+          { P::depth, 4.0f }, { P::feedback, 0.62f }, { P::stereoPhase, 0.0f } } });
+
+    // ======================================================================= Sidechain
+    v.push_back ({ "Kick Throw", "Sidechain",
+        "Send your kick to the Key input: every kick throws the notches down and they swell back up.",
+        { { P::keySource, fromKey }, { P::strikeMode, Hit::throwIt }, { P::strikeAmount, -2.4f }, { P::strikeFall, 0.45f }, { P::freq, 1800.0f },
+          { P::depth, 0.8f }, { P::curRate, 0.1f }, { P::stages, St::s8 }, { P::feedback, 0.55f }, { P::keel, 90.0f }, { P::stereoPhase, 60.0f } } });
+    v.push_back ({ "Pad Meets Drums", "Sidechain",
+        "The drums on the Key input restart a wide sweep on the pad, so it moves with the groove.",
+        { { P::keySource, fromKey }, { P::strikeMode, Hit::restart }, { P::strikeSens, 0.35f }, { P::curShape, Sh::tri }, { P::curRate, 0.8f },
+          { P::stages, St::s10 }, { P::freq, 1000.0f }, { P::depth, 3.2f }, { P::feedback, 0.5f }, { P::stereoPhase, 120.0f }, { P::keel, 120.0f } } });
+    v.push_back ({ "Vocal Shadow", "Sidechain",
+        "The voice on the Key input pushes the notches of this track out of its way while it sings.",
+        { { P::keySource, fromKey }, { P::envAmount, 0.5f }, { P::envAttack, 25.0f }, { P::envRelease, 400.0f }, { P::envGain, 6.0f },
+          { P::freq, 900.0f }, { P::depth, 1.0f }, { P::curRate, 0.12f }, { P::stages, St::s6 }, { P::feedback, 0.3f }, { P::keel, 150.0f },
+          { P::mix, 0.7f } } });
+
+    // ======================================================================= Performance
+    v.push_back ({ "Sides Only Air", "Performance",
+        "Only the sides move: voice, kick and bass in the middle stay untouched. Safe on a whole mix.",
+        { { P::phaseField, Fd::sides }, { P::stages, St::s6 }, { P::freq, 1600.0f }, { P::depth, 3.2f }, { P::feedback, 0.4f }, { P::curRate, 0.1f },
+          { P::width, 1.15f } } });
+    v.push_back ({ "Mid Sweep", "Performance",
+        "Sweeps just the middle while the stereo sides stay wide and clear. A DJ filter with a difference.",
+        { { P::phaseField, Fd::mid }, { P::stages, St::s8 }, { P::freq, 1000.0f }, { P::depth, 4.0f }, { P::feedback, 0.6f }, { P::curSync, on },
+          { P::curDiv, Div::bars2 }, { P::keel, 110.0f } } });
+    v.push_back ({ "DJ Launchpad", "Performance",
+        "Whirl, Anchor and Strike all set up to play by hand or from MIDI notes C1, C#1 and D1.",
+        { { P::stages, St::s8 }, { P::freq, 1000.0f }, { P::depth, 3.4f }, { P::feedback, 0.6f }, { P::curSync, on }, { P::curDiv, Div::bar1 },
+          { P::curShape, Sh::tri }, { P::whirlTime, 0.8f }, { P::whirlDepth, 0.85f }, { P::stereoPhase, 45.0f }, { P::keel, 100.0f } } });
+    v.push_back ({ "Morph Ready", "Performance",
+        "A gentle start for A/B Morph: click B, turn Swirl and Motion up, then ride the Morph slider.",
+        { { P::outGain, 1.0f }, { P::stages, St::s8 }, { P::freq, 700.0f }, { P::depth, 1.6f }, { P::feedback, 0.2f }, { P::curRate, 0.15f }, { P::stereoPhase, 40.0f },
+          { P::mix, 0.85f } } });
 
     return v;
 }

@@ -9,10 +9,14 @@ static constexpr const char* kUiViewProp = "uiView";
 
 // ---------------------------------------------------------------------------
 GyreEditor::Content::Content (GyreProcessor& p)
-    : proc (p), presetBar (p), easy (p), proView (p), hint (p)
+    : proc (p), presetBar (p), easy (p), proView (p), hint (p), browser (p)
 {
     for (auto* c : std::initializer_list<Component*> { &presetBar, &easyTab, &proTab, &undoBtn, &redoBtn, &easy, &proView, &hint })
         addAndMakeVisible (c);
+    addChildComponent (browser);
+    presetBar.onOpenBrowser = [this] { showBrowser (! browser.isVisible()); };
+    browser.onClose = [this] { showBrowser (false); };
+    browser.onSaveAs = [this] { presetBar.showSaveDialog(); };
     for (auto* b : { &easyTab, &proTab, &undoBtn, &redoBtn }) b->setMouseCursor (MouseCursor::PointingHandCursor);
 
     easyTab.onClick = [this] { setView (false); };
@@ -20,7 +24,7 @@ GyreEditor::Content::Content (GyreProcessor& p)
     undoBtn.onClick = [this] { proc.undo.undo(); };
     redoBtn.onClick = [this] { proc.undo.redo(); };
     easyTab.setTooltip ("Easy view: the gyre, the main controls, Whirl, Anchor and the macros. Every preset is playable here.");
-    proTab.setTooltip ("Pro view: the core, motion and step pattern, the modulation matrix and global settings");
+    proTab.setTooltip ("Pro view: the core, motion and step pattern, Tuned Sweep, Strike and MIDI, the modulation matrix and global settings");
     undoBtn.setTooltip ("Undo");
     redoBtn.setTooltip ("Redo");
 
@@ -31,11 +35,18 @@ GyreEditor::Content::Content (GyreProcessor& p)
 void GyreEditor::Content::setView (bool shouldBePro)
 {
     pro = shouldBePro;
+    browser.setVisible (false);
     proc.apvts.state.setProperty (kUiViewProp, pro, nullptr);
     easy.setVisible (! pro);
     proView.setVisible (pro);
     easyTab.setToggleState (! pro, dontSendNotification);
     proTab.setToggleState (pro, dontSendNotification);
+}
+
+void GyreEditor::Content::showBrowser (bool show)
+{
+    browser.setVisible (show);
+    if (show) { browser.toFront (true); browser.open(); }
 }
 
 void GyreEditor::Content::showProPage (int page)
@@ -98,6 +109,7 @@ void GyreEditor::Content::resized()
     auto main = Rectangle<int> (20, 80, getWidth() - 40, getHeight() - 80 - 66);
     easy.setBounds (main);
     proView.setBounds (main);
+    browser.setBounds (main);
     hint.setBounds (20, getHeight() - 58, getWidth() - 40, 42);
 }
 

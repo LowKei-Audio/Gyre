@@ -115,17 +115,27 @@ public:
 
         // Centre readout.
         const int motion = proc.uiMotion.load();
-        const juce::String title = anchor ? "Anchored" : Choices::motions[juce::jlimit (0, 2, motion)];
+        const int note = proc.uiTuneNote.load();   // Tuned Sweep: the note it leans on
+        const juce::String title = note >= 0 ? noteName (note) : anchor ? juce::String ("Anchored") : Choices::motions[juce::jlimit (0, 2, motion)];
         auto txt = juce::Rectangle<float> (R * 1.1f, R * 0.6f).withCentre (c);
         theme::legend (g, title, txt.removeFromTop (txt.getHeight() * 0.5f), anchor ? theme::ice : theme::text,
                        compact ? 11.0f : 15.0f, juce::Justification::centredBottom, true, 0.22f);
         const float speed = proc.uiSpeed.load();
+        // Strike: a warm flash round the rim on every hit.
+        if (const float hit = proc.uiStrike.load(); hit > 0.01f)
+        {
+            g.setColour (theme::whirl.withAlpha (0.75f * hit));
+            g.drawEllipse (c.x - R * 1.12f, c.y - R * 1.12f, R * 2.24f, R * 2.24f, 1.0f + 3.0f * hit);
+        }
         const juce::String sub = whirl > 0.02f ? juce::String ("Whirl ") + juce::String (juce::roundToInt (whirl * 100.0f)) + "%"
+                                               : speed <= 0.0f ? juce::String (anchor ? "Anchored" : "Waiting for a hit")
                                                : (speed >= 1.0f ? juce::String (speed, 2) + " Hz"
-                                                                : juce::String (speed > 0.0f ? 1.0f / speed : 0.0f, 1) + " s / turn");
+                                                                : juce::String (1.0f / speed, 1) + " s / turn");
         theme::legend (g, sub, txt, whirl > 0.02f ? theme::whirl : theme::textDim, compact ? 9.0f : 11.0f,
                        juce::Justification::centredTop, false, 0.08f);
     }
+
+    static juce::String noteName (int midi) { return Choices::keys[midi % 12]; }   // no octave: hosts number them differently
 
 private:
     static constexpr int kPoints = 160;

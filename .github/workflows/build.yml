@@ -1,7 +1,9 @@
 # Builds Gyre for Windows, verifies it, and publishes the plugin as a
 # downloadable artifact. A run only goes green if every check passes:
 #   1. DSP unit tests (core, Vortex, Current, stability, clicks, CPU)
-#   2. Patch/state checks (save/restore, Whirl, Anchor, undo, randomizer)
+#   2. Patch/state checks (save/restore, Whirl, Anchor, undo, randomizer), the
+#      1.1 features (Key input, Tuned Sweep, Strike, Morph, MIDI) and the built
+#      VST3 in a real host (MIDI and sidechain get through)
 #   3. Every factory preset rendered as saved, with Whirl and with macros maxed
 #   4. pluginval at strictness 10 (host-compatibility torture test)
 #   5. Steinberg's official VST3 validator
@@ -85,15 +87,25 @@ jobs:
           ./build/gyre_check_artefacts/Release/gyre_check.exe state | tee state.log
           echo "::notice title=State checks::$(tail -1 state.log)"
 
+      - name: Play checks (Key input, Tuned Sweep, Strike, Phase On, Morph, MIDI)
+        run: |
+          ./build/gyre_check_artefacts/Release/gyre_check.exe play | tee play.log
+          echo "::notice title=Play checks::$(tail -1 play.log)"
+
+      - name: Hosted VST3 (MIDI and sidechain reach the plugin)
+        run: |
+          ./build/gyre_check_artefacts/Release/gyre_check.exe host "build/src/Gyre_artefacts/Release/VST3/Gyre.vst3" | tee host.log
+          echo "::notice title=Hosted VST3::$(head -1 host.log)"
+
       - name: Factory preset audio check
         run: |
           ./build/gyre_check_artefacts/Release/gyre_check.exe presets | tee presets.log
           echo "::notice title=Factory presets::$(grep 'preset(s) failed' presets.log)"
 
-      - name: Static check (clicks on preset switches, loops, Whirl and Anchor)
+      - name: Static check (clicks on preset switches, loops, pads, knobs and Morph)
         run: |
           ./build/gyre_check_artefacts/Release/gyre_check.exe static | tee static.log
-          echo "::notice title=Static check::$(grep -E '^sound changes' static.log) | $(grep -E '^loops' static.log) | $(grep -E '^Whirl/Anchor' static.log)"
+          echo "::notice title=Static check::$(grep -E '^sound changes' static.log) | $(grep -E '^loops' static.log) | $(grep -E '^Whirl/Anchor' static.log) | $(grep -E '^knob jumps' static.log)"
 
       - name: UI snapshots (Windows font rendering)
         run: |
@@ -105,6 +117,8 @@ jobs:
           $C snapshot screenshots/vortex-1200.png 1200 easy 13
           $C snapshot screenshots/core-1200.png 1200 core 16
           $C snapshot screenshots/motion-1200.png 1200 motion 20
+          $C snapshot screenshots/play-1200.png 1200 play 55
+          $C snapshot screenshots/browser-1200.png 1200 easy-browser 46
           $C snapshot screenshots/mod-1200.png 1200 mod 43
           $C snapshot screenshots/global-1200.png 1200 global 0
           $C snapshot screenshots/easy-840.png 840 easy 13

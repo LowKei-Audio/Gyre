@@ -22,7 +22,7 @@ juce_add_plugin(Gyre
     PLUGIN_CODE              Gyre          # unique per plugin; never change once shipped
     FORMATS                  ${GYRE_FORMATS}
     IS_SYNTH                 FALSE
-    NEEDS_MIDI_INPUT         FALSE
+    NEEDS_MIDI_INPUT         TRUE          # 1.1: MIDI Learn and the MIDI pads
     NEEDS_MIDI_OUTPUT        FALSE
     IS_MIDI_EFFECT           FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE

@@ -2,7 +2,9 @@
 // Gyre's audio processor: reads parameters, runs the modulation system,
 // Whirl, Anchor and the macros every 32-sample control block, turns the
 // Current (the sweep) into centre frequencies and weights for the phaser
-// cores, then drives the engine and the output stage.
+// cores, then drives the engine and the output stage. 1.1 adds Tuned Sweep
+// (Tuner.h), Strike (Strike.h), the Key (sidechain) input, Mid/Side, A/B Morph,
+// MIDI Learn and the MIDI pads.
 //
 // Threading: patch data that is not a plain parameter (the mod matrix) lives
 // in the APVTS ValueTree (saved with the project, undoable) and is edited on
@@ -14,7 +16,11 @@
 #include "dsp/GyreEngine.h"
 #include "dsp/ModSources.h"
 #include "dsp/OutputStage.h"
+#include "dsp/Strike.h"
+#include "dsp/Tuner.h"
 #include "presets/PresetManager.h"
+#include "state/MidiLearn.h"
+#include "state/MidiPads.h"
 #include "state/SoundChangeGate.h"
 #include "state/StateGuard.h"
 
@@ -31,7 +37,7 @@ struct MatrixSlot
     bool isActive() const noexcept { return src != Src::none && dst >= 0 && amount != 0.0f; }
 };
 
-class GyreProcessor : public juce::AudioProcessor, private juce::ValueTree::Listener
+class GyreProcessor : public juce::AudioProcessor, private juce::ValueTree::Listener, private juce::Timer
 {
 public:
     static constexpr int kControlBlock = 32;
@@ -51,7 +57,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
     const juce::String getName() const override { return JucePlugin_Name; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }   // 1.1: MIDI Learn and the pads
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.5; }    // feedback ring-out
@@ -80,8 +86,25 @@ public:
     juce::ValueTree getPatchState() const;
     void applyPatchState (const juce::ValueTree& tree, bool notifyHost);
 
+    void setParamReal (int i, float real);
+
+    // Sound changes (preset, Spin, A/B, project load): wrap every bulk change in
+    // `lowkei::SoundChangeGate::Scope s (proc.soundGate);` so it swaps click-free.
+    lowkei::SoundChangeGate soundGate;
+
     PresetManager presets { *this };
 
+    // 1.1: MIDI Learn and the pads' notes. Session state, saved with the project;
+    // presets never carry it.
+    lowkei::MidiLearn midiLearn { *this };
+    MidiPads midiPads;
+    /** The AudioProcessor parameter index (what MIDI Learn stores) of table entry `i`. */
+    int hostIndex (int i) const { auto* p = apvts.getParameter (def (i).id); return p != nullptr ? p->getParameterIndex() : -1; }
+
+    // 1.1: A/B Morph. The PresetManager publishes the slot that is not active; the audio
+    // thread glides every continuous knob between A and B by the Morph parameter.
+    void publishCompare (const juce::ValueTree& other, bool bActive);
+    bool morphHasOther() const noexcept { return hasOther.load(); }
 
     // Panic: clears every tail, buffer and the echo return on the next block.
     void requestKill() noexcept { killRequested.store (true); }
@@ -94,6 +117,11 @@ public:
     std::atomic<float> uiCoreLog[dsp::kCores] {}, uiCoreW[dsp::kCores] {}, uiFeedback { 0.0f };
     std::array<std::atomic<float>, dsp::kMaxStages> uiOffsets {};
     std::atomic<int> uiStages { 6 }, uiBlend { 0 }, uiMotion { 0 }, uiStep { -1 };
+    // 1.1
+    std::atomic<int> uiTuneNote { -1 };                            // MIDI note Tuned Sweep leans on, -1 = off
+    std::atomic<float> uiStrike { 0.0f }, uiKeyLevel { 0.0f };     // hit envelope, sidechain level
+    std::atomic<std::uint32_t> uiHits { 0 };                       // strikes so far
+    std::atomic<bool> uiKeyConnected { false };
 
     // State property names.
     static constexpr const char* kPresetNameProp = "presetName";
@@ -118,10 +146,12 @@ private:
     void refreshFromState() { refreshFrom (apvts.state); }
     void refreshFrom (const juce::ValueTree& st);   // the live tree, or a state being loaded
     juce::ValueTree matrixTree() const;
-    void setParamReal (int i, float real);
+    void timerCallback() override { midiLearn.applyPending(); }   // learned CCs reach the parameters here
 
-    void runControl (int len, float inPeak, const dsp::Transport& t);
-    void takeSound() noexcept;          // read every parameter and matrix slot (audio thread)
+    void runControl (int len, float inPeak, float keyPeak, const dsp::Transport& t);
+    void handleMidi (const juce::MidiMessage& m) noexcept;
+    void takeSound (bool snap) noexcept;   // read every parameter and matrix slot (audio thread)
+    void glideKnobs (bool snap) noexcept;
     void updateSound() noexcept;        // sound-change gate: hold, fade, swap (see SoundChangeGate.h)
     float advanceTransition() noexcept; // one sample of the sound-change crossfade
     void pushEngineParams (const dsp::Transport& t, int len);
@@ -167,11 +197,29 @@ private:
     juce::AudioBuffer<float> dry;
     dsp::Smoother inGainS;
 
-    // Sound changes (preset, Spin, A/B, project load): every one opens a gate scope
-    // in applyPatchState. The audio thread keeps the old sound and fades both the
+    // A/B Morph: the slot that is not active, normalised.
+    std::array<std::atomic<float>, kNumParams> otherNorm {};
+    std::atomic<bool> hasOther { false }, activeIsB { false };
+
+    // Knob glide (1.1): a continuous knob that jumps (automation, a click on a value) eases
+    // there over ~30 ms, critically damped, in its own 0..1 travel. Landed, `cur` is exactly
+    // the knob's value again, so a settled sound is the same as in 1.0.
+    struct Glide { float goal = 0.0f, y1 = 0.0f, y2 = 0.0f; bool moving = false; };
+    std::array<Glide, kNumParams> glides {};
+
+    // Tuned Sweep, Strike and the Key input.
+    dsp::Tuner tuner;
+    dsp::StrikeDetector strikeDetector;
+    dsp::StrikeEnv strikeEnv;
+    dsp::EnvFollower keyEnv;
+    bool padWasDown = false;
+    int lastStrikeMode = 0;
+    float throwGate = 0.0f;       // eases Throw in and out when the mode changes
+
+    // Sound changes: every one opens a gate scope (soundGate, above) in applyPatchState,
+    // and so does switching Motion, Stereo or Phase On. The audio thread keeps the old sound and fades both the
     // output (to the dry input) and the effect's input (to silence) over 10 ms, holds
     // 10 ms, takes every new value at once, then fades back in over 30 ms.
-    lowkei::SoundChangeGate soundGate;
     std::uint32_t seenSoundChange = 0;
     bool holdingSound = false;
     float transition = 0.0f, transitionTarget = 0.0f;

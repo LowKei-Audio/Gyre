@@ -1,6 +1,12 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+// Without a declared MIDI input the VST3 has no event bus and hosts never send it MIDI,
+// so MIDI Learn and the pads would silently do nothing: fail the build instead.
+#if defined (JucePlugin_WantsMidiInput) && ! JucePlugin_WantsMidiInput
+ #error "Gyre needs NEEDS_MIDI_INPUT TRUE in src/CMakeLists.txt"
+#endif
+
 namespace gyre
 {
 using namespace juce;
@@ -15,7 +21,10 @@ const Identifier kSrcProp ("src"), kDstProp ("dst"), kAmtProp ("amt");
 GyreProcessor::GyreProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput  ("Input",  AudioChannelSet::stereo(), true)
-                          .withOutput ("Output", AudioChannelSet::stereo(), true)),
+                          .withOutput ("Output", AudioChannelSet::stereo(), true)
+                          // 1.1: optional and off by default, so hosts and projects that
+                          // never use a sidechain see the same layout as 1.0.
+                          .withInput  ("Key",    AudioChannelSet::stereo(), false)),
       apvts (*this, &undo, "GYRE", createParameterLayout())
 {
     for (int i = 0; i < kNumParams; ++i)
@@ -38,10 +47,12 @@ GyreProcessor::GyreProcessor()
 
     presets.load (0);            // start on the Init preset
     undo.clearUndoHistory();     // loading Init is not an undoable edit
+    startTimerHz (30);           // MIDI Learn
 }
 
 GyreProcessor::~GyreProcessor()
 {
+    stopTimer();
     apvts.state.removeListener (this);
 }
 
@@ -50,13 +61,34 @@ bool GyreProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     const auto& out = layouts.getMainOutputChannelSet();
     if (out != AudioChannelSet::mono() && out != AudioChannelSet::stereo())
         return false;
-    return layouts.getMainInputChannelSet() == out;
+    if (layouts.getMainInputChannelSet() != out)
+        return false;
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto key = layouts.getChannelSet (true, 1);
+        if (! key.isDisabled() && key != AudioChannelSet::mono() && key != AudioChannelSet::stereo())
+            return false;
+    }
+    return true;
+}
+
+void GyreProcessor::publishCompare (const ValueTree& other, bool bActive)
+{
+    // Every continuous knob of the other slot, normalised (missing values: the default).
+    for (int i = 0; i < kNumParams; ++i)
+    {
+        const auto child = other.isValid() ? other.getChildWithProperty ("id", def (i).id) : ValueTree();
+        const float real = child.isValid() ? (float) child.getProperty ("value") : def (i).def;
+        otherNorm[(size_t) i].store (ranges[(size_t) i].convertTo0to1 (jlimit (def (i).min, def (i).max, real)), std::memory_order_relaxed);
+    }
+    activeIsB.store (bActive);
+    hasOther.store (other.isValid());
 }
 
 void GyreProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     sampleRateHz = sampleRate;
-    takeSound();
+    takeSound (true);
     seenSoundChange = soundGate.current();   // a change made while stopped is simply current now
     holdingSound = false;
     transition = transitionTarget = 0.0f;
@@ -73,6 +105,14 @@ void GyreProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     env.reset();
     drift.reset();
     current.reset();
+    tuner.prepare (sampleRate);
+    strikeDetector.reset();
+    strikeEnv.reset();
+    keyEnv.reset();
+    current.rest();
+    padWasDown = cur[(size_t) idx (P::strikePad)] > 0.5f;
+    lastStrikeMode = (int) cur[(size_t) idx (P::strikeMode)];
+    throwGate = 0.0f;
     whirlRamp = 0.0f;
     vibeLag[0] = vibeLag[1] = 0.0f;
     lastOutPeak = 0.0f;
@@ -83,7 +123,8 @@ void GyreProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     dsp::Transport t;
     t.sampleRate = sampleRate;
     t.bpm = cur[(size_t) idx (P::tempo)];
-    runControl (kControlBlock, 0.0f, t);
+    runControl (kControlBlock, 0.0f, 0.0f, t);
+    tuner.reset();
 }
 
 void GyreProcessor::reset()
@@ -215,7 +256,7 @@ void GyreProcessor::applyPatchState (const ValueTree& src, bool notifyHost)
     // Through the host-notifying path, so automation and undo stay in sync.
     for (int i = 0; i < kNumParams; ++i)
     {
-        if (i == idx (P::clearStop)) continue;   // a setting, not part of a sound: presets, Spin and A/B keep it
+        if (isSetting (i)) continue;   // not part of a sound: presets, Spin and A/B keep it
         const auto child = src.getChildWithProperty ("id", def (i).id);
         setParamReal (i, child.isValid() ? (float) child.getProperty ("value") : def (i).def);
     }
@@ -258,6 +299,10 @@ void GyreProcessor::getStateInformation (MemoryBlock& destData)
 {
     auto state = getPatchState();
     makeParamValuesReloadStable (state, apvts);
+    // 1.1 session state: the MIDI map, the pads' notes and the other A/B slot (for Morph).
+    midiLearn.writeState (state);
+    midiPads.writeState (state);
+    presets.writeCompare (state);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -267,7 +312,30 @@ void GyreProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (stateGuard.stateType()))
         {
-            applyPatchState (ValueTree::fromXml (*xml), false);
+            auto tree = ValueTree::fromXml (*xml);
+            // Session state first, then out of the patch: it is not part of the sound.
+            midiLearn.readState (tree);
+            midiPads.readState (tree);
+            const auto compare = tree.getChildWithName ("COMPARE").createCopy();
+            for (const auto& tag : { lowkei::MidiLearn::kMidiMap, MidiPads::kNode, Identifier ("COMPARE") })
+                tree.removeChild (tree.getChildWithName (tag), nullptr);
+            {
+                // One sound change: the patch and Morph's other slot swap together.
+                lowkei::SoundChangeGate::Scope change (soundGate);
+                applyPatchState (tree, false);
+                if (MessageManager::getInstanceWithoutCreating() == nullptr || MessageManager::existsAndIsCurrentThread())
+                    presets.readCompare (compare);
+                else
+                {
+                    // The PresetManager lives on the message thread. Until it reads the saved
+                    // slot, Morph must not lean towards the previous project's.
+                    hasOther.store (false);
+                    MessageManager::callAsync ([safe = WeakReference<GyreProcessor> (this), compare]
+                    {
+                        if (safe != nullptr) safe->presets.readCompare (compare);
+                    });
+                }
+            }
             updateHostDisplay (ChangeDetails().withProgramChanged (true));
             MessageManager::callAsync ([safe = WeakReference<GyreProcessor> (this)]
             {
@@ -280,7 +348,7 @@ AudioProcessorEditor* GyreProcessor::createEditor() { return new GyreEditor (*th
 
 // ---------------------------------------------------------------------------
 // Sound changes (Serato static report, Nov 2026; same pattern as Starfire 1.0.4).
-void GyreProcessor::takeSound() noexcept
+void GyreProcessor::takeSound (bool snap) noexcept
 {
     for (int i = 0; i < kNumParams; ++i) cur[(size_t) i] = raw[(size_t) i]->load (std::memory_order_relaxed);
     for (int i = 0; i < kMatrixSlots; ++i)
@@ -289,6 +357,43 @@ void GyreProcessor::takeSound() noexcept
         slotCur[(size_t) i] = { a.src.load (std::memory_order_relaxed), a.dst.load (std::memory_order_relaxed),
                                 a.amount.load (std::memory_order_relaxed) };
     }
+
+    // A/B Morph: at the active slot's end nothing changes (the loop is skipped, so the
+    // sound is exactly the knobs'); otherwise every continuous knob moves towards the
+    // other slot. Switches and lists stay with the slot you picked.
+    const float morph = cur[(size_t) idx (P::abMorph)];
+    const float towards = ! hasOther.load() ? 0.0f : activeIsB.load() ? 1.0f - morph : morph;
+    if (towards > 0.0f)
+        for (int i = 0; i < kNumParams; ++i)
+        {
+            if (def (i).kind != Kind::flt || isSetting (i) || i == idx (P::tempo)) continue;
+            const float n = ranges[(size_t) i].convertTo0to1 (cur[(size_t) i]);
+            const float o = otherNorm[(size_t) i].load (std::memory_order_relaxed);
+            if (n != o) cur[(size_t) i] = ranges[(size_t) i].convertFrom0to1 (dsp::clamp01 (n + (o - n) * towards));
+        }
+    glideKnobs (snap);
+}
+
+void GyreProcessor::glideKnobs (bool snap) noexcept
+{
+    const float a = 1.0f - std::exp (-(float) kControlBlock / (0.0075f * (float) sampleRateHz));
+    for (int i = 0; i < kNumParams; ++i)
+    {
+        if (def (i).kind != Kind::flt || i == idx (P::tempo) || i == idx (P::abMorph)) continue;
+        auto& g = glides[(size_t) i];
+        const float real = cur[(size_t) i];
+        if (snap) { g = { real, 0.0f, 0.0f, false }; continue; }
+        if (! g.moving && real == g.goal) continue;   // at rest: nothing to do (almost always)
+
+        const auto& r = ranges[(size_t) i];
+        const float target = r.convertTo0to1 (real);
+        if (! g.moving) { g.y1 = g.y2 = r.convertTo0to1 (g.goal); g.moving = true; }
+        g.goal = real;
+        g.y1 += (target - g.y1) * a;
+        g.y2 += (g.y1 - g.y2) * a;
+        if (std::abs (g.y1 - target) < 1.0e-5f && std::abs (g.y2 - target) < 1.0e-5f) g.moving = false;   // landed
+        else cur[(size_t) i] = r.convertFrom0to1 (dsp::clamp01 (g.y2));
+    }
 }
 
 void GyreProcessor::updateSound() noexcept
@@ -296,13 +401,18 @@ void GyreProcessor::updateSound() noexcept
     // A preset, Spin, A/B or project load started or finished since the last swap:
     // keep the old settings and fade first, rather than letting a block play half-old,
     // half-new settings or change the stage count in one sample.
+    // Motion (Swing / Rise / Fall), Linked / Counter and Phase On (Stereo / Mid / Sides)
+    // cannot glide either, so they ride the same fade (1.1; the first two used to tick).
     const auto change = soundGate.current();
-    if (! holdingSound && (change != seenSoundChange || clearPending))
+    bool fieldChanged = false;
+    for (auto p : { P::motion, P::stereoMode, P::phaseField })
+        fieldChanged = fieldChanged || raw[(size_t) idx (p)]->load (std::memory_order_relaxed) != cur[(size_t) idx (p)];
+    if (! holdingSound && (change != seenSoundChange || clearPending || fieldChanged))
     {
         holdingSound = true;
         transitionTarget = 1.0f;
     }
-    if (! holdingSound) { takeSound(); return; }
+    if (! holdingSound) { takeSound (false); return; }
 
     if (! soundGate.busy() && transition >= 1.0f && swapHold >= swapHoldSamples)
     {
@@ -319,10 +429,12 @@ void GyreProcessor::updateSound() noexcept
             clearPending = false;
             clearFadeIn = true;
         }
-        takeSound();
+        takeSound (true);
         inGainS.snapTo (Decibels::decibelsToGain (cur[(size_t) idx (P::inGain)]));
         output.snapOnNextParams();
         engine.snapOnNextParams();
+        tuner.reset();
+        current.rest();
         transitionTarget = 0.0f;
     }
 }
@@ -341,7 +453,7 @@ float GyreProcessor::advanceTransition() noexcept
 
 // ---------------------------------------------------------------------------
 // Control block: sources -> matrix -> Whirl -> effective values -> Current -> engine.
-void GyreProcessor::runControl (int len, float inPeak, const dsp::Transport& t)
+void GyreProcessor::runControl (int len, float inPeak, float keyPeak, const dsp::Transport& t)
 {
     const auto seed = (std::uint32_t) cur[(size_t) idx (P::seed)];
 
@@ -362,7 +474,35 @@ void GyreProcessor::runControl (int len, float inPeak, const dsp::Transport& t)
     {
         dsp::EnvParams ep { cur[(size_t) idx (P::envAttack)], cur[(size_t) idx (P::envRelease)],
                             cur[(size_t) idx (P::envGain)] };
-        srcVal[(int) Src::env] = env.advance (ep, inPeak, len, sampleRateHz);
+        // 1.1: the Envelope and Strike can follow the Key (sidechain) input instead.
+        const bool useKey = cur[(size_t) idx (P::keySource)] > 0.5f && uiKeyConnected.load (std::memory_order_relaxed);
+        const float listen = useKey ? keyPeak : inPeak;
+        srcVal[(int) Src::env] = env.advance (ep, listen, len, sampleRateHz);
+        srcVal[(int) Src::key] = keyEnv.advance (ep, keyPeak, len, sampleRateHz);
+
+        // Strike: a hit in the sound, the STRIKE pad (click, automation) or a MIDI note.
+        const int mode = (int) cur[(size_t) idx (P::strikeMode)];
+        const bool pad = cur[(size_t) idx (P::strikePad)] > 0.5f;
+        bool hit = strikeDetector.advance (listen, cur[(size_t) idx (P::strikeSens)], len, sampleRateHz) && mode != (int) dsp::StrikeMode::off;
+        hit = (pad && ! padWasDown) || hit;
+        hit = midiPads.takeStrikes() > 0 || hit;
+        padWasDown = pad;
+        if (mode != lastStrikeMode && mode == (int) dsp::StrikeMode::off) current.releaseLock();
+        lastStrikeMode = mode;
+        if (hit)
+        {
+            strikeEnv.hit();
+            if (mode != (int) dsp::StrikeMode::throwIt) current.strike();
+            uiHits.fetch_add (1, std::memory_order_relaxed);
+        }
+        srcVal[(int) Src::strike] = strikeEnv.advance (cur[(size_t) idx (P::strikeFall)], len, sampleRateHz);
+        const float gate = mode == (int) dsp::StrikeMode::throwIt ? 1.0f : 0.0f;
+        if (throwGate != gate)
+        {
+            throwGate += (gate - throwGate) * (1.0f - std::exp (-(float) len / (0.015f * (float) sampleRateHz)));
+            if (std::abs (throwGate - gate) < 1.0e-4f) throwGate = gate;
+        }
+        uiStrike.store (srcVal[(int) Src::strike], std::memory_order_relaxed);
     }
     {
         const float rate = eff[(size_t) idx (P::driftRate)] > 0.0f ? eff[(size_t) idx (P::driftRate)] : cur[(size_t) idx (P::driftRate)];
@@ -398,7 +538,7 @@ void GyreProcessor::runControl (int len, float inPeak, const dsp::Transport& t)
 
     // Whirl: a smooth spin-up over Whirl Time, a coast-down over 1.5x that. Besides
     // speeding up the Current, it pushes the feedback and the depth a little.
-    const bool whirlOn = cur[(size_t) idx (P::whirl)] > 0.5f;
+    const bool whirlOn = cur[(size_t) idx (P::whirl)] > 0.5f || midiPads.active (MidiPads::whirl);
     const float wTime = std::max (0.05f, cur[(size_t) idx (P::whirlTime)]);
     const float step = (float) len / (float) sampleRateHz;
     whirlRamp = whirlOn ? std::min (1.0f, whirlRamp + step / wTime) : std::max (0.0f, whirlRamp - step / (1.5f * wTime));
@@ -445,7 +585,8 @@ dsp::CurrentParams GyreProcessor::currentParams() const noexcept
     for (int s = 0; s < kNumSteps; ++s) cp.steps[(size_t) s] = v (stepParam (s));
     cp.counter = i (P::stereoMode) == 1;
     cp.stereoPhase = v (P::stereoPhase) / 360.0f;
-    cp.anchor = b (P::anchor);
+    cp.anchor = b (P::anchor) || midiPads.active (MidiPads::anchor);
+    cp.once = i (P::strikeMode) == (int) dsp::StrikeMode::once;
     cp.whirlDepth = v (P::whirlDepth);
     cp.seed = (std::uint32_t) i (P::seed);
     return cp;
@@ -469,9 +610,21 @@ void GyreProcessor::pushEngineParams (const dsp::Transport&, int len)
 
     const float base = std::log2 (std::max (20.0f, v (P::freq)));
     const float depth = v (P::depth);
-    const float envOct = v (P::envAmount) * 4.0f * srcVal[(int) Src::env];
+    float envOct = v (P::envAmount) * 4.0f * srcVal[(int) Src::env];
+    if (throwGate > 0.0f) envOct += throwGate * v (P::strikeAmount) * srcVal[(int) Src::strike];   // Strike's Throw
     const auto motion = (dsp::Motion) i (P::motion);
     const auto tr = dsp::traits (ep.character);
+
+    {
+        dsp::TuneParams tp;
+        tp.on = eff[(size_t) idx (P::tuneOn)] > 0.5f;
+        tp.key = i (P::tuneKey);
+        tp.scale = i (P::tuneScale);
+        tp.glide = v (P::tuneGlide);
+        tp.character = ep.character; tp.stages = ep.stages; tp.spread = ep.spread; tp.seed = ep.seed;
+        tp.feedback = ep.feedback; tp.blend = (int) ep.blend;
+        tuner.setParams (tp, len);
+    }
 
     for (int c = 0; c < 2; ++c)
     {
@@ -508,6 +661,13 @@ void GyreProcessor::pushEngineParams (const dsp::Transport&, int len)
             }
         }
         for (auto& ct : cores) ct.log2Hz = jlimit (4.3f, 14.2f, ct.log2Hz);
+        if (tuner.active())
+        {
+            const int used = motion == dsp::Motion::swing ? 1 : dsp::kCores;
+            for (int k = 0; k < used; ++k)
+                cores[(size_t) k].log2Hz = jlimit (4.3f, 14.2f, tuner.process (c, k, cores[(size_t) k].log2Hz, cores[(size_t) k].weight, len));
+            for (int k = used; k < dsp::kCores; ++k) cores[(size_t) k].log2Hz = cores[0].log2Hz;
+        }
     }
     engine.setParams (ep);
 
@@ -519,13 +679,28 @@ void GyreProcessor::pushEngineParams (const dsp::Transport&, int len)
 }
 
 // ---------------------------------------------------------------------------
-void GyreProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
+void GyreProcessor::handleMidi (const MidiMessage& m) noexcept
+{
+    if (m.isController() && ! m.isAllNotesOff() && ! m.isAllSoundOff())
+        midiLearn.handleCc (m.getControllerNumber(), m.getControllerValue());
+    else
+        midiPads.handle (m);
+}
+
+void GyreProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 {
     ScopedNoDenormals noDenormals;
-    const int numIn = getTotalNumInputChannels(), numOut = getTotalNumOutputChannels();
+    midiPads.syncMode();
+    auto nextMidi = midi.cbegin();
+    // Everything up to (not including) `before` acts now, so a pad lands within 0.7 ms of its note.
+    auto takeMidi = [&] (int before)
+    {
+        for (; nextMidi != midi.cend() && (*nextMidi).samplePosition < before; ++nextMidi) handleMidi ((*nextMidi).getMessage());
+    };
+    const int numIn = getMainBusNumInputChannels(), numOut = getMainBusNumOutputChannels();
     const int n = buffer.getNumSamples();
     for (int ch = numIn; ch < numOut; ++ch) buffer.clear (ch, 0, n);
-    if (n == 0 || numOut == 0) return;
+    if (n == 0 || numOut == 0) { takeMidi (std::numeric_limits<int>::max()); midi.clear(); return; }
     // Kill, host resets and Clear on Stop. From silence a clear is instant (nothing to
     // click); under sound it rides the sound-change fade: dry, clear, back in.
     {
@@ -562,6 +737,7 @@ void GyreProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     if (wasPlaying && ! t.playing && lastOutPeak > kSilence
         && raw[(size_t) idx (P::clearStop)]->load (std::memory_order_relaxed) > 0.5f)
         clearPending = true;
+    if (t.playing && ! wasPlaying) current.releaseLock();   // playback starts on the grid, not on the last hit
     wasPlaying = t.playing;
 
     // Playhead jumps: a loop wrapping round, a locate, or play starting somewhere other
@@ -580,6 +756,17 @@ void GyreProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     float* L = buffer.getWritePointer (0);
     float* R = numOut >= 2 ? buffer.getWritePointer (1) : nullptr;
 
+    // The Key (sidechain) input, when the host has one connected.
+    const float* key[2] = { nullptr, nullptr };
+    if (getBusCount (true) > 1)
+        if (auto* bus = getBus (true, 1); bus != nullptr && bus->isEnabled())
+        {
+            const auto kb = getBusBuffer (buffer, true, 1);
+            for (int ch = 0; ch < std::min (2, kb.getNumChannels()); ++ch) key[ch] = kb.getReadPointer (ch);
+        }
+    uiKeyConnected.store (key[0] != nullptr, std::memory_order_relaxed);
+    float keyPeakBlock = 0.0f;
+
     float inPeakBlock = 0.0f, outPeak = 0.0f, grMin = 1.0f;
 
     for (int start = 0; start < n; start += kControlBlock)
@@ -590,6 +777,7 @@ void GyreProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         float* r = R != nullptr ? R + start : monoR;
         if (R == nullptr) std::copy (l, l + len, monoR);
 
+        takeMidi (start + len);
         updateSound();
         inGainS.setTarget (Decibels::decibelsToGain (cur[(size_t) idx (P::inGain)]));
 
@@ -618,8 +806,39 @@ void GyreProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         }
         inPeakBlock = std::max (inPeakBlock, pk);
 
-        runControl (len, pk, t);
-        engine.process (l, r, len);
+        float keyPk = 0.0f;
+        for (const float* kd : key)
+            if (kd != nullptr)
+                for (int k = 0; k < len; ++k)
+                {
+                    const float a = std::abs (kd[start + k]);
+                    if (a > keyPk && a < 1.0e6f) keyPk = a;   // (also skips NaN)
+                }
+        keyPeakBlock = std::max (keyPeakBlock, keyPk);
+
+        runControl (len, pk, keyPk, t);
+
+        // Phase On (1.1): Mid or Sides runs through the left core alone; the other half passes dry.
+        const int field = (int) cur[(size_t) idx (P::phaseField)];
+        if (field == 0)
+            engine.process (l, r, len);
+        else
+        {
+            float other[kControlBlock];
+            for (int k = 0; k < len; ++k)
+            {
+                const float m = 0.5f * (l[k] + r[k]), s = 0.5f * (l[k] - r[k]);
+                l[k] = r[k] = field == 1 ? m : s;
+                other[k] = field == 1 ? s : m;
+            }
+            engine.process (l, r, len);
+            for (int k = 0; k < len; ++k)
+            {
+                const float phased = l[k], o = other[k];
+                l[k] = field == 1 ? phased + o : o + phased;
+                r[k] = field == 1 ? phased - o : o - phased;
+            }
+        }
         output.process (dl, dr, l, r, len);
         if (fading)
             for (int k = 0; k < len; ++k)
@@ -634,6 +853,8 @@ void GyreProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         if (R == nullptr)
             for (int k = 0; k < len; ++k) l[k] = 0.5f * (l[k] + r[k]);
     }
+    takeMidi (std::numeric_limits<int>::max());
+    midi.clear();   // Gyre passes no MIDI on
     freePpq = t.ppq;
     lastOutPeak = outPeak;
 
@@ -641,7 +862,9 @@ void GyreProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     uiInPeak.store (inPeakBlock, std::memory_order_relaxed);
     uiOutPeak.store (outPeak, std::memory_order_relaxed);
     uiGainReduction.store (grMin, std::memory_order_relaxed);
-    uiAnchor.store (eff[(size_t) idx (P::anchor)], std::memory_order_relaxed);
+    uiAnchor.store (std::max (eff[(size_t) idx (P::anchor)], midiPads.active (MidiPads::anchor) ? 1.0f : 0.0f), std::memory_order_relaxed);
+    uiTuneNote.store (tuner.midiNote(), std::memory_order_relaxed);
+    uiKeyLevel.store (keyPeakBlock, std::memory_order_relaxed);
     uiCurrent.store (current.valueLeft(), std::memory_order_relaxed);
     const double pl = current.positionLeft();
     uiPhase.store ((float) (pl - std::floor (pl)), std::memory_order_relaxed);
