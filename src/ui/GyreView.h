@@ -8,6 +8,7 @@
 //   - The spiral arms inside turn with the Current: their speed is the sweep's
 //     speed, Whirl brightens them, Anchor freezes and frosts them.
 
+#include <complex>
 #include "Controls.h"
 #include "../dsp/Phaser.h"
 
@@ -154,31 +155,57 @@ private:
         float off[dsp::kMaxStages];
         for (int s = 0; s < stages; ++s) off[s] = proc.uiOffsets[(size_t) s].load();
 
-        float cut[dsp::kCores][dsp::kMaxStages];
-        float w[dsp::kCores];
-        for (int k = 0; k < dsp::kCores; ++k)
+        // 1.2: the Twin's cores (3..5), with their own stage count and offsets.
+        const int twinStages = juce::jlimit (1, dsp::kMaxStages, proc.uiTwinStages.load());
+        const int twinMode = proc.uiTwinMode.load();
+        const float tm = proc.uiTwinMix.load();
+        float twinOff[dsp::kMaxStages];
+        for (int s = 0; s < twinStages; ++s) twinOff[s] = proc.uiTwinOffsets[(size_t) s].load();
+
+        float cut[dsp::kAllCores][dsp::kMaxStages];
+        float w[dsp::kAllCores];
+        bool twinHeard = false;
+        for (int k = 0; k < dsp::kAllCores; ++k)
         {
             w[k] = proc.uiCoreW[k].load();
             const float cl = proc.uiCoreLog[k].load();
-            for (int s = 0; s < stages; ++s) cut[k][s] = std::exp2 (juce::jlimit (3.3f, 14.6f, cl + off[s]));
+            const bool twin = k >= dsp::kCores;
+            twinHeard = twinHeard || (twin && w[k] > 1.0e-4f);
+            for (int s = 0; s < (twin ? twinStages : stages); ++s)
+                cut[k][s] = std::exp2 (juce::jlimit (3.3f, 14.6f, cl + (twin ? twinOff[s] : off[s])));
         }
+        twinHeard = twinHeard && tm > 1.0e-3f && twinMode != 0;
+
+        using C = std::complex<double>;
+        const double bg = dsp::kBlendGain;
+        auto blendOf = [&] (C dryRef, C y)
+        {
+            if (blend == 1) return bg * (dryRef - y);
+            if (blend == 2) return y;
+            return bg * (dryRef + y);
+        };
         for (int i = 0; i < kPoints; ++i)
         {
             const double hz = 20.0 * std::pow (1000.0, (double) i / kPoints);
-            double yr = 0.0, yi = 0.0;
-            for (int k = 0; k < dsp::kCores; ++k)
+            C y { 0.0, 0.0 }, yt { 0.0, 0.0 };
+            for (int k = 0; k < dsp::kAllCores; ++k)
             {
                 if (w[k] < 1.0e-4f) continue;
-                const auto h = dsp::coreResponse (cut[k], stages, fb, hz, 48000.0);
-                yr += w[k] * h.re;
-                yi += w[k] * h.im;
+                const bool twin = k >= dsp::kCores;
+                if (twin && ! twinHeard) continue;
+                const auto h = dsp::coreResponse (cut[k], twin ? twinStages : stages, fb, hz, 48000.0);
+                (twin ? yt : y) += (double) w[k] * C (h.re, h.im);
             }
-            double pr, pi;
-            const double bg = dsp::kBlendGain;
-            if (blend == 1)      { pr = bg * (1.0 - yr); pi = -bg * yi; }
-            else if (blend == 2) { pr = yr; pi = yi; }
-            else                 { pr = bg * (1.0 + yr); pi = bg * yi; }
-            const double mag = std::sqrt (pr * pr + pi * pi) * comp;
+            C p;
+            if (twinHeard && twinMode == 1)          // Parallel: the two phasers averaged
+                p = blendOf (1.0, y + (double) tm * 0.5 * (yt - y)) * (double) comp;
+            else
+            {
+                p = blendOf (1.0, y) * (double) comp;
+                if (twinHeard && twinMode == 2)      // Series: the twin phases the phased sound
+                    p += (double) tm * (p * blendOf (1.0, yt) * (double) comp - p);
+            }
+            const double mag = std::abs (p);
             const float db = (float) (20.0 * std::log10 (std::max (mag, 1.0e-4)));
             response[(size_t) i] = 0.5f * response[(size_t) i] + 0.5f * db;   // a little smoothing between frames
         }

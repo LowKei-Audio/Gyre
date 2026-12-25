@@ -2,7 +2,7 @@
 // The two faces of Gyre:
 //   EasyView - the living gyre, character tiles, motion, the four main knobs,
 //              Whirl and Anchor, and the four macros. Every preset plays from here.
-//   ProView  - CORE / MOTION / PLAY / MOD / GLOBAL pages for deep sound design, with
+//   ProView  - CORE / MOTION / PLAY / TWIN / MOD / GLOBAL pages for deep sound design, with
 //              the gyre, Whirl, Anchor and the macros always in reach.
 
 #include "Pages.h"
@@ -50,10 +50,14 @@ public:
         listen = store.segment (P::keySource, Choices::keySources, theme::whirl);
         mix = store.knob (P::mix, theme::global);
         output = store.knob (P::outGain, theme::global);
+        // 1.2: Twin, Duck and Crown (Wander and the rest of each live on the TWIN page).
+        twin = store.segment (P::twinMode, Choices::twinModes, theme::twin);
+        duck = store.knob (P::duck, theme::twin, {}, Knob::Size::small);
+        crown = store.knob (P::crown, theme::section (0), {}, Knob::Size::small);
 
         for (auto* c : std::initializer_list<juce::Component*> { &characters, motion, stages, blend, speed, depth, freq, feedback,
                                                                  sync, shape, phase, keel, tuneOn, tuneKey, tuneScale, strike, listen, &gyreView, whirl.get(), anchor.get(),
-                                                                 &whirlMode, &anchorMode, &macros, mix, output })
+                                                                 &whirlMode, &anchorMode, &macros, mix, output, twin, duck, crown })
             addAndMakeVisible (c);
     }
 
@@ -83,6 +87,8 @@ public:
         g.fillRect ((float) leftPanel.getX() + 20.0f, playLine, (float) leftPanel.getWidth() - 40.0f, 1.0f);
         title ("Phaser", leftPanel.reduced (18, 10).removeFromTop (22));
         title ("Macros", rightPanel.reduced (18, 10).removeFromTop (22));
+        g.setColour (theme::edge.withAlpha (0.7f));   // the 1.2 row: Twin, Duck, Crown
+        g.fillRect ((float) rightPanel.getX() + 20.0f, extraLine, (float) rightPanel.getWidth() - 40.0f, 1.0f);
     }
 
     void resized() override
@@ -135,11 +141,18 @@ public:
 
         auto rr = rightPanel.reduced (12, 10);
         rr.removeFromTop (28);
-        macros.setBounds (rr.removeFromTop (340));
-        rr.removeFromTop (20);
-        auto lv = rr.removeFromTop (juce::jmin (130, rr.getHeight()));
+        // 1.2: the bottom row (Twin, Duck, Crown) takes its height from the macros and levels.
+        auto extra = rr.removeFromBottom (juce::jmin (84, rr.getHeight() / 5));
+        macros.setBounds (rr.removeFromTop (juce::jmin (300, rr.getHeight() * 70 / 100)));
+        rr.removeFromTop (6);
+        auto lv = rr.removeFromTop (juce::jmin (120, rr.getHeight()));
         mix->setBounds (lv.removeFromLeft (lv.getWidth() / 2).reduced (12, 0));
         output->setBounds (lv.reduced (12, 0));
+        extraLine = (float) extra.getY() - 4.0f;
+        const int tw = extra.getWidth() * 60 / 100;
+        twin->setBounds (extra.removeFromLeft (tw).withSizeKeepingCentre (tw, 56).reduced (2, 0));
+        duck->setBounds (extra.removeFromLeft (extra.getWidth() / 2).reduced (1, 0));
+        crown->setBounds (extra.reduced (1, 0));
     }
 
 private:
@@ -151,8 +164,9 @@ private:
     PerformModeSwitch whirlMode, anchorMode;
     MacroBank macros;
     juce::Component *motion = nullptr, *stages = nullptr, *blend = nullptr, *speed = nullptr, *sync = nullptr, *shape = nullptr;
-    juce::Component *tuneOn = nullptr, *tuneKey = nullptr, *tuneScale = nullptr, *strike = nullptr, *listen = nullptr;
-    float playLine = 0.0f;
+    juce::Component *tuneOn = nullptr, *tuneKey = nullptr, *tuneScale = nullptr, *strike = nullptr, *listen = nullptr, *twin = nullptr;
+    Knob *duck = nullptr, *crown = nullptr;
+    float playLine = 0.0f, extraLine = 0.0f;
     Knob *depth = nullptr, *freq = nullptr, *feedback = nullptr, *phase = nullptr, *keel = nullptr, *mix = nullptr, *output = nullptr;
     juce::Rectangle<int> leftPanel, rightPanel;
 };
@@ -162,10 +176,10 @@ class ProView : public juce::Component
 {
 public:
     explicit ProView (GyreProcessor& p)
-        : corePage (p), motionPage (p), playPage (p), modPage (p), globalPage (p), gyreView (p), whirl (makeWhirl (p)), anchor (makeAnchor (p)),
+        : corePage (p), motionPage (p), playPage (p), twinPage (p), modPage (p), globalPage (p), gyreView (p), whirl (makeWhirl (p)), anchor (makeAnchor (p)),
           macros (p, Knob::Size::medium)
     {
-        const char* names[kPages] = { "CORE", "MOTION", "PLAY", "MOD", "GLOBAL" };
+        const char* names[kPages] = { "CORE", "MOTION", "PLAY", "TWIN", "MOD", "GLOBAL" };
         for (int i = 0; i < kPages; ++i)
         {
             tabs[i].setButtonText (names[i]);
@@ -174,15 +188,16 @@ public:
             tabs[i].onClick = [this, i] { showPage (i); };
             addAndMakeVisible (tabs[i]);
         }
-        tabs[0].setTooltip ("Character, stages, blend, the sweep range, feedback, drive, tone and Keel");
+        tabs[0].setTooltip ("Character, stages, blend, the sweep range, feedback, drive, tone, Keel and Crown");
         tabs[1].setTooltip ("The Current (Swing, Rise, Fall), stereo, envelope and the step pattern");
         tabs[2].setTooltip ("Tuned Sweep, Strike, the Key (sidechain) input, Mid/Side and MIDI");
-        tabs[3].setTooltip ("LFOs, envelope, drift and the modulation matrix");
-        tabs[4].setTooltip ("Levels, output, Whirl settings, tempo and seed");
+        tabs[3].setTooltip ("A second phaser (Twin), analogue Wander and Duck");
+        tabs[4].setTooltip ("LFOs, envelope, drift and the modulation matrix");
+        tabs[5].setTooltip ("Levels, output, Whirl settings, tempo and seed");
         gyreView.setCompact (true);
         whirl->setCompact (true);
         anchor->setCompact (true);
-        for (auto* c : std::initializer_list<juce::Component*> { &corePage, &motionPage, &playPage, &modPage, &globalPage, &gyreView,
+        for (auto* c : std::initializer_list<juce::Component*> { &corePage, &motionPage, &playPage, &twinPage, &modPage, &globalPage, &gyreView,
                                                                  whirl.get(), anchor.get(), &macros })
             addAndMakeVisible (c);
         showPage (0);
@@ -191,7 +206,7 @@ public:
     void showPage (int page)
     {
         current = juce::jlimit (0, kPages - 1, page);
-        juce::Component* pages[kPages] = { &corePage, &motionPage, &playPage, &modPage, &globalPage };
+        juce::Component* pages[kPages] = { &corePage, &motionPage, &playPage, &twinPage, &modPage, &globalPage };
         for (int i = 0; i < kPages; ++i)
         {
             pages[i]->setVisible (i == current);
@@ -206,7 +221,8 @@ public:
             case 0: corePage.tick(); break;
             case 1: motionPage.tick(); break;
             case 2: playPage.tick(); break;
-            case 3: modPage.tick(); break;
+            case 3: twinPage.tick(); break;
+            case 4: modPage.tick(); break;
             default: globalPage.tick(); break;
         }
         gyreView.tick();
@@ -229,7 +245,7 @@ public:
         auto tabRow = r.removeFromTop (34);
         for (auto& t : tabs) { t.setBounds (tabRow.removeFromLeft (110).reduced (2, 2)); }
         r.removeFromTop (8);
-        for (auto* pg : std::initializer_list<juce::Component*> { &corePage, &motionPage, &playPage, &modPage, &globalPage }) pg->setBounds (r);
+        for (auto* pg : std::initializer_list<juce::Component*> { &corePage, &motionPage, &playPage, &twinPage, &modPage, &globalPage }) pg->setBounds (r);
 
         auto s = sidePanel.reduced (12, 12);
         gyreView.setBounds (s.removeFromTop (250));
@@ -243,11 +259,12 @@ public:
     }
 
 private:
-    static constexpr int kPages = 5;
+    static constexpr int kPages = 6;
     juce::TextButton tabs[kPages];
     CorePage corePage;
     MotionPage motionPage;
     PlayPage playPage;
+    TwinPage twinPage;
     ModPage modPage;
     GlobalPage globalPage;
     GyreView gyreView;

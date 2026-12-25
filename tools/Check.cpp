@@ -1,7 +1,7 @@
 // gyre_check: headless verification of the real processor + editor.
 //
 //   gyre_check snapshot <out.png> [width] [view] [preset]
-//        view: easy | easy-whirl | easy-anchor | easy-browser | core | motion | play | mod | global
+//        view: easy | easy-whirl | easy-anchor | easy-browser | core | motion | play | twin | mod | global
 //   gyre_check presets     every factory preset as saved, with Whirl
 //                            engaged and with all four macros at 100%: no
 //                            NaN, no runaway level, no silence, tails that
@@ -392,8 +392,9 @@ int snapshot (const juce::String& path, int width, const juce::String& view, int
     else if (view == "core") content.showProPage (0);
     else if (view == "motion") content.showProPage (1);
     else if (view == "play") content.showProPage (2);
-    else if (view == "mod") content.showProPage (3);
-    else if (view == "global") content.showProPage (4);
+    else if (view == "twin") content.showProPage (3);
+    else if (view == "mod") content.showProPage (4);
+    else if (view == "global") content.showProPage (5);
     if (view == "easy-browser") content.showBrowser (true);
     for (int k = 0; k < 4; ++k) content.tick();
 
@@ -903,6 +904,35 @@ bool setKeyBus (GyreProcessor& p, juce::AudioChannelSet set)
     return p.setBusesLayout (l);
 }
 
+// bench: real-time cost of 20 s of stereo noise at 48 kHz / 256, 1.1 setups against the 1.2 ones.
+int bench()
+{
+    struct Case { const char* name; std::function<void (GyreProcessor&)> set; };
+    const std::vector<Case> cases {
+        { "Default (1.1 sound)", [] (GyreProcessor&) {} },
+        { "24 stages, Vortex", [] (GyreProcessor& p) { setParam (p, P::stages, 8.0f); setParam (p, P::motion, 1.0f); } },
+        { "24+24 Twin Parallel, Vortex", [] (GyreProcessor& p) { setParam (p, P::stages, 8.0f); setParam (p, P::motion, 1.0f);
+                                                                    setParam (p, P::twinMode, 1.0f); setParam (p, P::twinStages, 8.0f); } },
+        { "24+24 Twin Series, Vortex, all on", [] (GyreProcessor& p) { setParam (p, P::stages, 8.0f); setParam (p, P::motion, 1.0f);
+                                                                    setParam (p, P::twinMode, 2.0f); setParam (p, P::twinStages, 8.0f);
+                                                                    setParam (p, P::crown, 4000.0f); setParam (p, P::duck, 0.5f);
+                                                                    setParam (p, P::wander, 0.7f); } },
+    };
+    for (const auto& k : cases)
+    {
+        GyreProcessor p;
+        p.presets.load (0);
+        k.set (p);
+        p.prepareToPlay (48000.0, 256);
+        juce::Random rng (7);
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        runPlugin (p, 20.0, [&] (long, float& l, float& r, float&, float&) { l = rng.nextFloat() * 0.2f - 0.1f; r = l; });
+        const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        std::printf ("%-36s %6.2f%% of real time\n", k.name, 100.0 * ms / 20000.0);
+    }
+    return 0;
+}
+
 double rmsOf (const std::vector<float>& v, size_t from)
 {
     double a = 0.0;
@@ -1156,6 +1186,61 @@ int checkPlay()
         report ("1.0.1 project: every new feature off", ok);
     }
 
+    // 1.2: a 1.1 project (none of the 1.2 parameters) opens with Twin, Crown, Duck and Wander
+    // off, even into an instance that was using them, and keeps its 1.1 settings.
+    {
+        GyreProcessor old;
+        old.presets.load (17);
+        setParam (old, P::tuneOn, 1.0f);
+        auto t = old.getPatchState();
+        for (int i = idx (P::twinMode); i < kNumParams; ++i) t.removeChild (t.getChildWithProperty ("id", def (i).id), nullptr);
+        juce::MemoryBlock mb;
+        juce::AudioProcessor::copyXmlToBinary (*t.createXml(), mb);
+        GyreProcessor q;
+        presetNamed (q, "Breathing Drum Bus");   // Twin, Duck, Keel and Crown all in use
+        q.setStateInformation (mb.getData(), (int) mb.getSize());
+        bool ok = q.apvts.getRawParameterValue ("tune")->load() > 0.5f;
+        for (int i = idx (P::twinMode); i < kNumParams; ++i)
+            ok = ok && std::abs (q.apvts.getRawParameterValue (def (i).id)->load() - def (i).def) < 1.0e-6f;
+        report ("1.1 project: Twin, Crown, Duck and Wander off", ok);
+    }
+
+    // 1.2: Duck follows what Gyre listens to. With Listens to = Key, kicks on the sidechain pull
+    // a steady phased tone back towards the dry tone; with no kicks it stays phased.
+    {
+        auto phasedness = [&] (bool kicks)
+        {
+            GyreProcessor p;
+            setKeyBus (p, juce::AudioChannelSet::stereo());
+            p.presets.load (0);
+            setParam (p, P::keySource, 1.0f);
+            setParam (p, P::duck, 1.0f);
+            setParam (p, P::duckThresh, -30.0f);
+            setParam (p, P::duckRelease, 0.2f);
+            setParam (p, P::depth, 0.0f);       // a standing phaser: steady notches
+            setParam (p, P::freq, 1000.0f);
+            setParam (p, P::feedback, 0.6f);
+            p.prepareToPlay (48000.0, 256);
+            float duckMax = 0.0f;
+            const auto rec = runPlugin (p, 3.0, [kicks] (long n, float& l, float& r, float& kl, float& kr)
+                                        {
+                                            l = r = 0.2f * (float) std::sin (6.2831853 * 1000.0 * (double) n / 48000.0);
+                                            kl = kr = kicks ? kickAt (n) : 0.0f;
+                                        },
+                                        [&] (int, juce::MidiBuffer&) { duckMax = std::max (duckMax, p.uiDuck.load()); });
+            // How far the 1 kHz tone is from its dry level (the standing notch sits on it).
+            double e = 0.0;
+            for (size_t i = 48000; i < rec.l.size(); ++i) e += (double) rec.l[i] * rec.l[i];
+            return std::make_pair (std::sqrt (e / (double) (rec.l.size() - 48000)), duckMax);
+        };
+        const auto [quiet, quietDuck] = phasedness (false);
+        const auto [kicked, kickDuck] = phasedness (true);
+        const double dryRms = 0.2 / std::sqrt (2.0);
+        std::printf ("  Duck on Key: 1 kHz tone at %.1f dB of dry without kicks, %.1f dB with kicks (Duck up to %.2f)\n",
+                     20.0 * std::log10 (quiet / dryRms), 20.0 * std::log10 (kicked / dryRms), kickDuck);
+        report ("Duck follows the Key input", quietDuck == 0.0f && kickDuck > 0.8f && kicked > quiet * 1.5);
+    }
+
     std::printf ("%d play check(s) failed\n", failures);
     return failures == 0 ? 0 : 1;
 }
@@ -1206,6 +1291,37 @@ float knobSpike (const juce::ValueTree& patch, int param, float from, float to, 
     return worst;
 }
 
+// Diagnostic (not run by CI): where one knob jump bends most, on one preset.
+int knobOne (int preset, const char* id, int argc = 0, char** argv = nullptr)
+{
+    GyreProcessor probe;
+    probe.presets.load (preset);
+    for (int a = 0; a < argc; ++a)   // extra "id=value" overrides
+    {
+        const juce::String kv (argv[a]);
+        const int p = findParam (kv.upToFirstOccurrenceOf ("=", false, false));
+        if (p >= 0) setParam (probe, (P) p, kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
+    }
+    std::printf ("preset %d: %s\n", preset, probe.presets.getEntries()[preset].name.toRawUTF8());
+    const int param = findParam (id);
+    if (param < 0) return 1;
+    const auto& d = def (param);
+    const auto patch = probe.getPatchState();
+    const auto r = knobRender (patch, param, d.min, d.max), low = knobRender (patch, param, d.min, d.min), high = knobRender (patch, param, d.max, d.max);
+    const int block = 512, seg = 96 * block;
+    for (int at : { seg, 2 * seg })
+    {
+        int where = at;
+        float best = 0.0f;
+        for (int i = at - 16; i < at + 32 * block; ++i) if (r[(size_t) i] > best) { best = r[(size_t) i]; where = i; }
+        std::printf ("  jump at %d: sharpest %.5f at +%.2f ms; settled low %.5f high %.5f\n", at, best, (where - at) / 48.0,
+                     sharpest (low, at - 16, at + 32 * block), sharpest (high, at - 16, at + 32 * block));
+    }
+    std::printf ("  whole renders: jumped %.5f, settled low %.5f, settled high %.5f\n", sharpest (r, 24 * block, 3 * seg),
+                 sharpest (low, 24 * block, 3 * seg), sharpest (high, 24 * block, 3 * seg));
+    return 0;
+}
+
 int checkKnobs()
 {
     const float tone = plainToneSharpness();
@@ -1222,6 +1338,11 @@ int checkKnobs()
     bed ("vortex", 13, {});
     bed ("tuned", 0, { { P::tuneOn, 1.0f }, { P::feedback, 0.8f }, { P::curRate, 0.5f }, { P::strikeMode, 3.0f } });
     bed ("steps", 20, {});
+    // 1.2: the swing bed with the Twin playing (Parallel and Series: its own 12 stages,
+    // an octave up, mirrored), and a preset with Duck, Keel and Crown in use.
+    bed ("twinpar", 0, { { P::feedback, 0.6f }, { P::curRate, 0.5f }, { P::twinMode, 1.0f }, { P::twinStages, 5.0f } });
+    bed ("twinser", 0, { { P::feedback, 0.6f }, { P::curRate, 0.5f }, { P::twinMode, 2.0f }, { P::twinStages, 5.0f } });
+    bed ("ducked", 77, {});
     int fails = 0, tried = 0;
     float worst = 0.0f;
     for (const auto& b : beds)
@@ -1671,6 +1792,8 @@ int main (int argc, char** argv)
     if (mode == "state")   return checkState();
     if (mode == "play")    return checkPlay();
     if (mode == "host" && argc > 2) return checkHosted (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]));
+    if (mode == "bench") return bench();
+    if (mode == "knob-one" && argc > 3) return knobOne (std::atoi (argv[2]), argv[3], argc - 4, argv + 4);
     if (mode == "static-knobs") return checkKnobs() + checkMorphJump() == 0 ? 0 : 1;
     if (mode == "static")  return checkStatic();
     if (mode == "static-times") return checkChangeTime();

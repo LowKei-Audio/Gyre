@@ -113,6 +113,7 @@ void GyreProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     padWasDown = cur[(size_t) idx (P::strikePad)] > 0.5f;
     lastStrikeMode = (int) cur[(size_t) idx (P::strikeMode)];
     throwGate = 0.0f;
+    duckEnv = listenLevel = 0.0f;
     whirlRamp = 0.0f;
     vibeLag[0] = vibeLag[1] = 0.0f;
     lastOutPeak = 0.0f;
@@ -377,9 +378,14 @@ void GyreProcessor::takeSound (bool snap) noexcept
 void GyreProcessor::glideKnobs (bool snap) noexcept
 {
     const float a = 1.0f - std::exp (-(float) kControlBlock / (0.0075f * (float) sampleRateHz));
+    // 1.2: with the Twin playing, two phasers sweep at once and a jumped knob moves both, so
+    // the knobs that move the sweep glide 4x slower (30 ms). With the Twin off: as in 1.1.
+    const bool twinOn = (int) cur[(size_t) idx (P::twinMode)] != (int) dsp::TwinMode::off;
+    const float slowA = 1.0f - std::exp (-(float) kControlBlock / (0.03f * (float) sampleRateHz));
     for (int i = 0; i < kNumParams; ++i)
     {
         if (def (i).kind != Kind::flt || i == idx (P::tempo) || i == idx (P::abMorph)) continue;
+        const float ga = twinOn && movesSweep (i) ? slowA : a;
         auto& g = glides[(size_t) i];
         const float real = cur[(size_t) i];
         if (snap) { g = { real, 0.0f, 0.0f, false }; continue; }
@@ -389,8 +395,8 @@ void GyreProcessor::glideKnobs (bool snap) noexcept
         const float target = r.convertTo0to1 (real);
         if (! g.moving) { g.y1 = g.y2 = r.convertTo0to1 (g.goal); g.moving = true; }
         g.goal = real;
-        g.y1 += (target - g.y1) * a;
-        g.y2 += (g.y1 - g.y2) * a;
+        g.y1 += (target - g.y1) * ga;
+        g.y2 += (g.y1 - g.y2) * ga;
         if (std::abs (g.y1 - target) < 1.0e-5f && std::abs (g.y2 - target) < 1.0e-5f) g.moving = false;   // landed
         else cur[(size_t) i] = r.convertFrom0to1 (dsp::clamp01 (g.y2));
     }
@@ -477,6 +483,7 @@ void GyreProcessor::runControl (int len, float inPeak, float keyPeak, const dsp:
         // 1.1: the Envelope and Strike can follow the Key (sidechain) input instead.
         const bool useKey = cur[(size_t) idx (P::keySource)] > 0.5f && uiKeyConnected.load (std::memory_order_relaxed);
         const float listen = useKey ? keyPeak : inPeak;
+        listenLevel = listen;   // 1.2: Duck follows the same source
         srcVal[(int) Src::env] = env.advance (ep, listen, len, sampleRateHz);
         srcVal[(int) Src::key] = keyEnv.advance (ep, keyPeak, len, sampleRateHz);
 
@@ -660,7 +667,7 @@ void GyreProcessor::pushEngineParams (const dsp::Transport&, int len)
                 cores[(size_t) k] = { base + depth * ((float) q - 0.5f) + envOct, h * h / 1.5f };
             }
         }
-        for (auto& ct : cores) ct.log2Hz = jlimit (4.3f, 14.2f, ct.log2Hz);
+        for (int k = 0; k < dsp::kCores; ++k) cores[(size_t) k].log2Hz = jlimit (4.3f, 14.2f, cores[(size_t) k].log2Hz);
         if (tuner.active())
         {
             const int used = motion == dsp::Motion::swing ? 1 : dsp::kCores;
@@ -668,6 +675,42 @@ void GyreProcessor::pushEngineParams (const dsp::Transport&, int len)
                 cores[(size_t) k].log2Hz = jlimit (4.3f, 14.2f, tuner.process (c, k, cores[(size_t) k].log2Hz, cores[(size_t) k].weight, len));
             for (int k = used; k < dsp::kCores; ++k) cores[(size_t) k].log2Hz = cores[0].log2Hz;
         }
+
+        // Twin (1.2): each twin core follows its main core, Offset octaves away, either the
+        // same way or mirrored round the sweep's centre (so in Rise it falls). Whole-octave
+        // offsets keep a Tuned Sweep in key.
+        {
+            const float centre = base + envOct;
+            const bool mirror = i (P::twinDir) == 1;
+            const float off = v (P::twinOffset);
+            for (int k = 0; k < dsp::kCores; ++k)
+            {
+                const auto& m = cores[(size_t) k];
+                const float log2Hz = (mirror ? 2.0f * centre - m.log2Hz : m.log2Hz) + off;
+                cores[(size_t) (dsp::kCores + k)] = { jlimit (4.3f, 14.2f, log2Hz), m.weight };
+            }
+        }
+    }
+
+    // 1.2: Twin, Crown, Duck, Wander.
+    ep.twinMode = (dsp::TwinMode) jlimit (0, 2, i (P::twinMode));
+    ep.twinStages = dsp::stagesFromChoice (i (P::twinStages));
+    ep.twinMix = v (P::twinMix);
+    ep.crownHz = v (P::crown);
+    ep.wander = v (P::wander);
+    ep.wanderHz = v (P::wanderRate);
+    {
+        // Duck: a fast-attack follower on what Gyre listens to; 0 under the threshold, full
+        // 12 dB above it, scaled by Duck. The engine smooths it per sample.
+        const float amount = v (P::duck);
+        const float a = 1.0f - std::exp (-(float) len / (0.004f * (float) sampleRateHz));
+        const float r = 1.0f - std::exp (-(float) len / (std::max (0.02f, v (P::duckRelease)) * (float) sampleRateHz));
+        duckEnv += (listenLevel > duckEnv ? a : r) * (listenLevel - duckEnv);
+        float d = 0.0f;
+        if (amount > 0.0f && duckEnv > 1.0e-6f)
+            d = amount * dsp::clamp01 ((Decibels::gainToDecibels (duckEnv) - v (P::duckThresh)) / 12.0f);
+        ep.duck = d;
+        uiDuck.store (d, std::memory_order_relaxed);
     }
     engine.setParams (ep);
 
@@ -869,13 +912,20 @@ void GyreProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     const double pl = current.positionLeft();
     uiPhase.store ((float) (pl - std::floor (pl)), std::memory_order_relaxed);
     uiSpeed.store (current.speed(), std::memory_order_relaxed);
-    for (int k = 0; k < dsp::kCores; ++k)
+    for (int k = 0; k < dsp::kAllCores; ++k)
     {
         uiCoreLog[k].store (engine.coreLog2Hz (0, k), std::memory_order_relaxed);
         uiCoreW[k].store (engine.coreWeight (0, k), std::memory_order_relaxed);
     }
     uiFeedback.store (engine.feedback(), std::memory_order_relaxed);
-    for (int s = 0; s < dsp::kMaxStages; ++s) uiOffsets[(size_t) s].store (engine.offsets()[(size_t) s], std::memory_order_relaxed);
+    for (int s = 0; s < dsp::kMaxStages; ++s)
+    {
+        uiOffsets[(size_t) s].store (engine.offsets()[(size_t) s], std::memory_order_relaxed);
+        uiTwinOffsets[(size_t) s].store (engine.twinOffsets()[(size_t) s], std::memory_order_relaxed);
+    }
+    uiTwinStages.store (engine.twinStages(), std::memory_order_relaxed);
+    uiTwinMode.store ((int) engine.twinMode(), std::memory_order_relaxed);
+    uiTwinMix.store (engine.twinMix(), std::memory_order_relaxed);
     uiStages.store (engine.stages(), std::memory_order_relaxed);
     uiBlend.store ((int) engine.blend(), std::memory_order_relaxed);
     uiMotion.store ((int) std::lround (eff[(size_t) idx (P::motion)]), std::memory_order_relaxed);

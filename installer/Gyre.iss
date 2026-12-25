@@ -1,11 +1,11 @@
 ; Gyre Windows installer (Inno Setup 6).
-; Built by CI:  iscc /DAppVersion=1.1.0 /DBuildDir=..\build installer\Gyre.iss
+; Built by CI:  iscc /DAppVersion=1.2.0 /DBuildDir=..\build installer\Gyre.iss
 ; Installs the VST3 and CLAP plug-ins to the standard shared folders (every DAW
 ; scans them) and, optionally, the standalone app with a Start menu shortcut.
 ; Matches the rest of the LowKei Audio family.
 
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.2.0"
 #endif
 #ifndef BuildDir
   #define BuildDir "..\build"

@@ -39,6 +39,11 @@ enum class P : int
     keySource, phaseField,
     // A/B Morph
     abMorph,
+    // 1.2 (appended: earlier projects store parameters by ID, presets list values by P)
+    twinMode, twinStages, twinOffset, twinDir, twinMix,
+    crown,
+    duck, duckThresh, duckRelease,
+    wander, wanderRate,
     count
 };
 
@@ -75,6 +80,7 @@ int findParam (const juce::String& id);   // -1 if unknown
 namespace Choices
 {
     extern const juce::StringArray characters, stages, blends, motions, currentShapes, stereoModes, divisions, lfoShapes, keys, scales, strikeModes, keySources, phaseFields;
+    extern const juce::StringArray twinModes, twinDirs;   // 1.2
 }
 
 // Text shown for a value of a parameter (used by the host and the UI).
@@ -89,7 +95,7 @@ struct Section
     const char* name;
     P first, last;
 };
-inline constexpr int kNumSections = 6;
+inline constexpr int kNumSections = 7;
 extern const Section kSections[kNumSections];
 
 // ---------------------------------------------------------------------------

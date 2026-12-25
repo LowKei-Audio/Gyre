@@ -141,7 +141,7 @@ public:
         phaser.addRow ({ &characters }, 0.75f);
         phaser.addRow ({ store.segment (P::stages, Choices::stages, a), store.segment (P::blend, Choices::blends, a) }, 0.55f);
         phaser.addRow ({ store.knob (P::freq, a), store.knob (P::depth, a), store.knob (P::spread, a), store.knob (P::feedback, a) });
-        colour.addRow ({ store.knob (P::drive, a), store.knob (P::tone, a), store.knob (P::keel, a) });
+        colour.addRow ({ store.knob (P::drive, a), store.knob (P::tone, a), store.knob (P::keel, a), store.knob (P::crown, a) });
         colour.addRow ({ nullptr }, 0.18f);
         colour.addRow ({ store.knob (P::mix, theme::global), store.knob (P::width, theme::global), store.knob (P::outGain, theme::global) });
         addAndMakeVisible (phaser);
@@ -637,6 +637,73 @@ private:
     juce::Label keyStatus, midiStatus;
     PadNoteRow rowAnchor, rowWhirl, rowStrike;
     juce::TextButton enable, mode, channel, forget;
+};
+
+// ---------------------------------------------------------------------------
+// TWIN page (1.2): a second phaser, analogue Wander, and Duck.
+class TwinPage : public juce::Component
+{
+public:
+    explicit TwinPage (GyreProcessor& p)
+        : proc (p), store (p), twinP ("Twin", theme::twin), wanderP ("Wander", theme::twin), duckP ("Duck", theme::twin),
+          duckMeter ([&p] { return p.uiDuck.load(); }, false, theme::twin)
+    {
+        const auto t = theme::twin;
+        twinP.addRow ({ store.segment (P::twinMode, Choices::twinModes, t) }, 0.55f);
+        twinP.addRow ({ store.choice (P::twinStages, t, "Stages"), offset = store.knob (P::twinOffset, t),
+                        mix = store.knob (P::twinMix, t) }, 1.0f);
+        twinP.addRow ({ store.segment (P::twinDir, Choices::twinDirs, t, "Direction") }, 0.55f);
+        twinP.addRow ({ &twinHint }, 0.35f);
+        twinHint.setFont (theme::font (13.0f));
+        twinHint.setColour (juce::Label::textColourId, theme::textDim);
+        twinHint.setJustificationType (juce::Justification::centredLeft);
+
+        wanderP.addRow ({ store.knob (P::wander, t), wanderSpeed = store.knob (P::wanderRate, t) }, 1.0f);
+
+        duckP.addRow ({ store.knob (P::duck, t), thresh = store.knob (P::duckThresh, t), release = store.knob (P::duckRelease, t) }, 1.0f);
+        duckP.addRow ({ &duckMeter }, 0.22f);
+        duckP.addRow ({ &duckHint }, 0.35f);
+        duckHint.setFont (theme::font (13.0f));
+        duckHint.setColour (juce::Label::textColourId, theme::textDim);
+        duckHint.setJustificationType (juce::Justification::centredLeft);
+        for (auto* c : std::initializer_list<juce::Component*> { &twinP, &wanderP, &duckP }) addAndMakeVisible (c);
+    }
+
+    void tick()
+    {
+        store.tick();
+        duckMeter.tick();
+        auto raw = [this] (P q) { return proc.apvts.getRawParameterValue (def (q).id)->load(); };
+        const int mode = juce::roundToInt (raw (P::twinMode));
+        for (auto* k : { offset, mix }) k->setAlpha (mode == 0 ? 0.45f : 1.0f);
+        wanderSpeed->setAlpha (raw (P::wander) > 0.0f ? 1.0f : 0.45f);
+        for (auto* k : { thresh, release }) k->setAlpha (raw (P::duck) > 0.0f ? 1.0f : 0.45f);
+        setText (twinHint, mode == 0 ? "Off: one phaser, exactly as before."
+                         : mode == 1 ? "Parallel: the two phasers mixed. Mirror makes them cross."
+                                     : "Series: the twin phases the phased sound. Deeper, busier notches.");
+        const bool key = raw (P::keySource) > 0.5f && proc.uiKeyConnected.load();
+        setText (duckHint, juce::String ("Listening to ") + (key ? "the Key input" : "this track") + " (PLAY page: Listens to).");
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        twinP.setBounds (r.removeFromLeft (r.getWidth() * 55 / 100));
+        r.removeFromLeft (10);
+        wanderP.setBounds (r.removeFromTop (r.getHeight() * 40 / 100));
+        r.removeFromTop (10);
+        duckP.setBounds (r);
+    }
+
+private:
+    static void setText (juce::Label& l, const juce::String& s) { if (l.getText() != s) l.setText (s, juce::dontSendNotification); }
+
+    GyreProcessor& proc;
+    ControlStore store;
+    Panel twinP, wanderP, duckP;
+    SourceMeter duckMeter;
+    Knob *offset = nullptr, *mix = nullptr, *wanderSpeed = nullptr, *thresh = nullptr, *release = nullptr;
+    juce::Label twinHint, duckHint;
 };
 
 // ---------------------------------------------------------------------------

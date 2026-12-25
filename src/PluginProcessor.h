@@ -114,12 +114,15 @@ public:
     std::atomic<float> uiLfo[2] {}, uiEnv { 0.0f }, uiDrift { 0.0f }, uiCurrent { 0.0f };
     std::atomic<float> uiWhirl { 0.0f }, uiAnchor { 0.0f }, uiPhase { 0.0f }, uiSpeed { 0.0f };
     std::atomic<float> uiInPeak { 0.0f }, uiOutPeak { 0.0f }, uiGainReduction { 1.0f }, uiBpm { 120.0f };
-    std::atomic<float> uiCoreLog[dsp::kCores] {}, uiCoreW[dsp::kCores] {}, uiFeedback { 0.0f };
-    std::array<std::atomic<float>, dsp::kMaxStages> uiOffsets {};
+    std::atomic<float> uiCoreLog[dsp::kAllCores] {}, uiCoreW[dsp::kAllCores] {}, uiFeedback { 0.0f };   // main 0..2, Twin 3..5
+    std::array<std::atomic<float>, dsp::kMaxStages> uiOffsets {}, uiTwinOffsets {};
+    std::atomic<int> uiTwinStages { 4 }, uiTwinMode { 0 };   // 1.2: the mode the twin plays in
+    std::atomic<float> uiTwinMix { 0.0f };
     std::atomic<int> uiStages { 6 }, uiBlend { 0 }, uiMotion { 0 }, uiStep { -1 };
     // 1.1
     std::atomic<int> uiTuneNote { -1 };                            // MIDI note Tuned Sweep leans on, -1 = off
     std::atomic<float> uiStrike { 0.0f }, uiKeyLevel { 0.0f };     // hit envelope, sidechain level
+    std::atomic<float> uiDuck { 0.0f };                            // 1.2: how far Duck pulls back (0..1)
     std::atomic<std::uint32_t> uiHits { 0 };                       // strikes so far
     std::atomic<bool> uiKeyConnected { false };
 
@@ -215,6 +218,14 @@ private:
     bool padWasDown = false;
     int lastStrikeMode = 0;
     float throwGate = 0.0f;       // eases Throw in and out when the mode changes
+    // 1.2: knobs that move the sweep (they glide slower while the Twin plays).
+    static bool movesSweep (int i) noexcept
+    {
+        return i == idx (P::freq) || i == idx (P::depth) || i == idx (P::envAmount) || i == idx (P::stereoPhase)
+            || i == idx (P::twinOffset) || i == idx (P::strikeAmount);
+    }
+    float listenLevel = 0.0f;     // 1.2: this block's level of what Duck listens to (Input or Key)
+    float duckEnv = 0.0f;         // 1.2: Duck's level follower (fast attack, Duck Release)
 
     // Sound changes: every one opens a gate scope (soundGate, above) in applyPatchState,
     // and so does switching Motion, Stereo or Phase On. The audio thread keeps the old sound and fades both the

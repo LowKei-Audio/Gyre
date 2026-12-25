@@ -240,6 +240,24 @@ void PresetManager::randomize (std::uint32_t seed)
         v.push_back ({ P::strikeFall, rf (0.15f, 0.8f) });
     }
 
+    // 1.2 (drawn after everything else, so 1.1 seeds roll as they did): now and then a
+    // twin phaser, analogue wander, or a dry top end.
+    if (chance (0.16f))
+    {
+        v.push_back ({ P::twinMode, (float) (1 + ri (2)) });
+        v.push_back ({ P::twinStages, (float) ri (5) });                          // 2 .. 10 stages
+        static constexpr float offsets[] = { -1.0f, 0.0f, 1.0f, 1.0f, 2.0f };
+        v.push_back ({ P::twinOffset, offsets[ri (5)] });
+        v.push_back ({ P::twinDir, chance (0.6f) ? 1.0f : 0.0f });
+        v.push_back ({ P::twinMix, rf (0.6f, 1.0f) });
+    }
+    if (chance (0.25f))
+    {
+        v.push_back ({ P::wander, rf (0.2f, 0.6f) });
+        v.push_back ({ P::wanderRate, rf (0.1f, 0.6f) });
+    }
+    if (chance (0.15f)) v.push_back ({ P::crown, rf (6000.0f, 12000.0f) });
+
     applyTree (buildFactoryPatch (fp), "Spun #" + String ((int) (seed % 10000)));
     currentIndex = -1;
     sendChangeMessage();

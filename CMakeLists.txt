@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Gyre VERSION 1.1.0 LANGUAGES C CXX)
+project(Gyre VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -66,7 +66,7 @@ if(GYRE_BUILD_TESTS)
     FetchContent_MakeAvailable(Catch2)
 
     enable_testing()
-    add_executable(gyre_tests tests/DspTests.cpp tests/StaticTests.cpp tests/PlayTests.cpp)
+    add_executable(gyre_tests tests/DspTests.cpp tests/StaticTests.cpp tests/PlayTests.cpp tests/TwinTests.cpp)
     target_link_libraries(gyre_tests PRIVATE gyre_dsp Catch2::Catch2WithMain)
     add_test(NAME dsp COMMAND gyre_tests)
 endif()

@@ -2,21 +2,23 @@
 
 **A phaser with a current. Swing it, or let it rise forever.**
 
-Gyre is a phaser from LowKei Audio. It does everything a classic phaser does (the warm studio sweep, the bouncy four-stage pedal, the throbbing vibe) and then goes further. **Rise** and **Fall** turn it into the **Vortex**, a sweep that climbs or falls endlessly and never arrives. **Keel** keeps your bass completely dry, so Gyre is safe on full mixes and 808s. Two performance buttons, **WHIRL** and **ANCHOR**, spin the current up or stop it dead for drops and transitions. New in 1.1, **Tuned Sweep** makes the resonance land on the notes of your song's key, and **Strike** lets hits play the sweep.
+Gyre is a phaser from LowKei Audio. It does everything a classic phaser does (the warm studio sweep, the bouncy four-stage pedal, the throbbing vibe) and then goes further. **Rise** and **Fall** turn it into the **Vortex**, a sweep that climbs or falls endlessly and never arrives. **Keel** keeps your bass completely dry, so Gyre is safe on full mixes and 808s. Two performance buttons, **WHIRL** and **ANCHOR**, spin the current up or stop it dead for drops and transitions. **Tuned Sweep** makes the resonance land on the notes of your song's key, and **Strike** lets hits play the sweep. New in 1.2, **Twin** adds a second phaser beside or after the first, **Crown** keeps the top end dry, **Duck** steps the phaser back while the music is loud, and **Wander** lets the stages drift like old hardware.
 
 - **Formats:** VST3 and CLAP (Windows), plus a Windows standalone app. AU is added automatically if built on a Mac.
 - **Hosts:** Serato Studio, FL Studio and Ableton Live load the VST3. FL Studio, Bitwig Studio and Reaper also load the CLAP.
-- **Views:** **Easy** (every preset playable in seconds) and **Pro** (the core, motion, step pattern, Tuned Sweep, Strike, sidechain, MIDI, modulation matrix and global settings).
-- **Presets:** 64 factory presets in 13 categories, each with its four macros assigned.
-- **Version:** 1.1.0
+- **Views:** **Easy** (every preset playable in seconds) and **Pro** (the core, motion, step pattern, Tuned Sweep, Strike, sidechain, MIDI, Twin, Duck, Wander, modulation matrix and global settings).
+- **Presets:** 84 factory presets in 15 categories, each with its four macros assigned.
+- **Version:** 1.2.0
 
-**1.1.0** adds Tuned Sweep, Strike, a Key (sidechain) input, Mid/Side phasing, A/B Morph, MIDI Learn and MIDI pads, a searchable preset browser with favorites, and 20 new presets. All 44 earlier presets sound exactly as they did in 1.0.1, sample for sample, and projects made with earlier versions open with every new feature off. Because Gyre now has a sidechain and a MIDI input, **rescan your plug-ins once** after updating.
+**1.2.0** adds Twin (a second phaser in parallel or series), Crown (the top end stays dry), Duck (the phaser steps back while the music is loud, from this track or the sidechain), Wander (stages that drift like old hardware), a TWIN page in the Pro view, a Twin, Duck and Crown row in the Easy view, and 20 new presets in two new categories, Twin and Vintage, plus seven new Mix Tools. All 64 earlier presets sound exactly as they did in 1.1.0, sample for sample, and projects made with earlier versions open with every new feature off.
+
+**1.1.0** added Tuned Sweep, Strike, a Key (sidechain) input, Mid/Side phasing, A/B Morph, MIDI Learn and MIDI pads, a searchable preset browser with favorites, and 20 new presets. All 44 earlier presets sound exactly as they did in 1.0.1, sample for sample, and projects made with earlier versions open with every new feature off. Because Gyre now has a sidechain and a MIDI input, **rescan your plug-ins once** after updating.
 
 ---
 
 ## Install (Windows)
 
-1. Download **Gyre-1.1.0-Windows-Setup.exe** from the repository's **Releases** page.
+1. Download **Gyre-1.2.0-Windows-Setup.exe** from the repository's **Releases** page.
 2. Run it and choose **VST3 and CLAP plug-ins and standalone app** or **Plug-ins only**. The installer places the VST3 in `C:\Program Files\Common Files\VST3` and the CLAP in `C:\Program Files\Common Files\CLAP`, the standard folders every supported DAW scans, and adds Start menu shortcuts for the app and this guide.
 3. Rescan in your DAW:
 
@@ -39,9 +41,10 @@ No Visual C++ Redistributable is needed; the runtime is built in.
 ## How it works
 
 ```
-Input -> Drive -> Phaser core (2-24 stages) -> Blend with the input -> Tone -> Keel -> Output
+Input -> Drive -> Phaser core (2-24 stages) -> Twin (optional) -> Blend with the input
                      ^          |
                      +-Feedback-+
+      -> Tone -> Keel -> Crown -> Duck -> Output
 ```
 
 A phaser passes your sound through a chain of **allpass stages**. Each stage shifts the phase of some frequencies without changing their level. When that shifted copy is mixed back with the original, the frequencies that end up out of phase cancel, and you hear **notches**. Sweep the stages and the notches move: that is the phaser sound. More stages make more notches. **Feedback** sends the output back into the stages, which sharpens the notches and adds resonant peaks between them.
@@ -55,6 +58,13 @@ Two features in 1.1 change what the sweep listens to:
 
 - **Tuned Sweep** bends the sweep so its resonance lands on the notes of a scale. Gyre works out exactly where the phaser rings for the stages, character and feedback you have chosen, and steers that peak onto each note.
 - **Strike** listens for hits. Each hit can restart the sweep, play it once, or throw the notches up and let them fall back.
+
+Four features in 1.2 shape where and when the phasing happens:
+
+- **Twin** adds a second phaser, beside the first (Parallel) or after it (Series), with its own stages, offset and direction.
+- **Crown** keeps everything above a frequency dry, as Keel does below. Together they phase only a band.
+- **Duck** pulls the phaser back toward your dry sound while the music is loud, so a vocal or a drum hit stays clear.
+- **Wander** lets every stage drift on its own, like the worn parts of an old pedal.
 
 ---
 
@@ -77,7 +87,10 @@ Two features in 1.1 change what the sweep listens to:
 | **Macros** | **Swirl** (more resonance and depth), **Motion** (a free current turns faster; a synced one sweeps deeper and wider), **Color** (drive, stage spread and a brighter tone), **Width** (the sides sweep further apart and the image widens). Every preset assigns all four. |
 | **Tuned Sweep, Key, Scale** | Turn it on, set **Key** to your song's key and pick a **Scale**. The sweep now leans into those notes, and the display shows the note it is on. The more **Feedback**, the clearer the notes. |
 | **Strike** | What each hit does. **Restart**: the sweep starts again. **Once**: one sweep per hit, then it waits. **Throw**: the notches jump and fall back. |
-| **Listens to** | **Input**: Strike and the Envelope follow this track. **Key**: they follow the sidechain. |
+| **Listens to** | **Input**: Strike, Duck and the Envelope follow this track. **Key**: they follow the sidechain. |
+| **Twin** | **Off**, **Par** (Parallel) or **Ser** (Series): adds a second phaser. Set it up on the TWIN page. |
+| **Duck** | How far the phaser steps back when the music gets loud. 0% = off. |
+| **Crown** | Everything above this frequency stays exactly dry, so the air and cymbals never phase. 20 kHz = off. |
 | **Mix / Output** | Dry/phased blend and final level. |
 
 The bar at the top has the **preset browser** (click the name), arrows to step through presets, **SAVE**, **A/B** with **Morph**, and the dice: **Spin**, a random but always musical current.
@@ -102,6 +115,7 @@ The bar at the top has the **preset browser** (click the name), arrows to step t
 | **Drive** | Warm saturation into the stages, gently auto-levelled. |
 | **Tone** | Tilts only what the phaser changes: dark keeps the swirl in the low mids, bright keeps it up top. Where it is filtered away, your sound passes untouched. |
 | **Keel** | As in the Easy view. |
+| **Crown** | The top end's Keel: everything above it stays exactly dry, 1 kHz to 20 kHz (20 kHz = off). With Keel and Crown together, only the band between them phases. |
 | **Mix, Width, Output** | Blend, stereo width of the processed sound, and final level. |
 
 ### MOTION page
@@ -141,7 +155,7 @@ The tuned note is the resonance nearest the centre of the sweep. More stages add
 
 | Control | What it does |
 |---|---|
-| **Listens to** | **Input** or **Key** (the sidechain), for the Envelope and Strike. With no sidechain connected they follow this track, so Sidechain presets still work. |
+| **Listens to** | **Input** or **Key** (the sidechain), for the Envelope, Strike and Duck. With no sidechain connected they follow this track, so Sidechain presets still work. |
 | **Phase on** | **Stereo**: everything. **Mid**: only the middle (voice, kick, bass). **Sides**: only the sides, with the middle untouched. Mid and Sides need a stereo sound to split. |
 
 **MIDI**
@@ -162,7 +176,7 @@ MIDI settings are saved with your project, never in a preset. Gyre does not pass
 | **Serato Studio** (2.1.2 or later) | On Gyre's FX slot, choose the deck, pad or track from the **Sidechain input** list. |
 | **Ableton Live** | Open the device's sidechain section (the triangle in the title bar) and choose the source track. |
 
-Then set **Listens to** to **Key**. The sidechain is never heard; it only drives Strike, the Envelope and the **Key Input** modulation source.
+Then set **Listens to** to **Key**. The sidechain is never heard; it only drives Strike, Duck, the Envelope and the **Key Input** modulation source.
 
 ### Send MIDI to Gyre
 
@@ -172,9 +186,43 @@ Then set **Listens to** to **Key**. The sidechain is never heard; it only drives
 | **Ableton Live** | On a MIDI track, set **MIDI To** to Gyre's track, then choose **Gyre** in the list below it. |
 | **Serato Studio** | Serato Studio does not send MIDI to effects. Use the on-screen buttons, or automate **Anchor**, **Whirl** and **Strike Pad**. |
 
+### TWIN page
+
+**Twin**
+
+| Control | What it does |
+|---|---|
+| **Twin** | **Off**: one phaser, exactly as before. **Parallel**: a second phaser runs beside the first, and the two are mixed, like two pedals side by side. **Series**: the second phaser phases the already phased sound, for deeper, busier notches. |
+| **Stages** | The twin's own stage count, 2 to 24. A 4-stage pedal next to a 12-stage studio phaser is a classic pair. |
+| **Offset** | How far above or below the main phaser the twin sits, in octaves (-3 to +3). |
+| **Direction** | **Same**: the twin sweeps with the main phaser. **Mirror**: it sweeps the other way, so the two sets of notches pass through each other. |
+| **Twin Mix** | How much of the twin you hear (Parallel), or how much it phases the sound (Series). |
+
+The twin follows everything the main phaser does: Swing, the Vortex, the step pattern, Tuned Sweep, Strike, ANCHOR and WHIRL. It uses its own random component tolerances, so it never sounds like a copy.
+
+**Wander**
+
+| Control | What it does |
+|---|---|
+| **Wander** | Each stage drifts slowly on its own, the way worn parts do in old hardware, so the sweep never quite repeats. 0% = off. |
+| **Speed** | How fast the parts drift, 0.03 to 2 Hz. |
+
+Wander follows the **Random Seed** on the GLOBAL page: the same seed drifts the same way every time you play.
+
+**Duck**
+
+| Control | What it does |
+|---|---|
+| **Duck** | How far the phaser steps back, toward your dry sound, when the music is loud. |
+| **Threshold** | How loud the music must be before Duck starts. It is fully ducked 12 dB above this. |
+| **Release** | How quickly the swirl comes back after the music gets quiet. |
+| **The meter** | How far it is ducking right now. |
+
+Duck listens to the same sound as Strike and the Envelope: this track, or the sidechain when **Listens to** is set to **Key** on the PLAY page. With **Key**, your kick can duck the phaser on another track.
+
 ### MOD page
 
-Two LFOs (seven shapes each, free or synced), the **Envelope** follower, **Drift** (random, stepped to gliding) and a 16-slot **modulation matrix**. Sources: LFO 1, LFO 2, Envelope, Drift, **Current** (Gyre's own sweep, so you can make other controls move with the notches), the four macros, **Key Input** (the level of the sidechain) and **Strike** (jumps on each hit, then falls). Right-click any knob to modulate it from a source, assign it to a macro, remove its modulation, or learn a MIDI control. Modulated knobs show their range and their live position.
+Two LFOs (seven shapes each, free or synced), the **Envelope** follower, **Drift** (random, stepped to gliding) and a 16-slot **modulation matrix**. Sources: LFO 1, LFO 2, Envelope, Drift, **Current** (Gyre's own sweep, so you can make other controls move with the notches), the four macros, **Key Input** (the level of the sidechain) and **Strike** (jumps on each hit, then falls). Twin Offset, Twin Mix, Crown, Duck, Wander and its Speed can all be modulated too. Right-click any knob to modulate it from a source, assign it to a macro, remove its modulation, or learn a MIDI control. Modulated knobs show their range and their live position.
 
 ### GLOBAL page
 
@@ -189,6 +237,12 @@ Input and Output levels, Mix, Width, Bass Mono, **Delta** (hear only what Gyre a
 - **Snare throws:** **Snare Throw** on a drum bus phases each hit and gets out of the way.
 - **Kick moves the pad:** load **Kick Throw** on a pad and send your kick to the Key input.
 - **A whole mix:** **Sides Only Air** adds movement at the edges and leaves the voice, kick and bass alone.
+- **Two pedals at once:** **Twin Pedals** runs a second phaser an octave up, sweeping the other way. Try **Stacked Twelve** for the deep series sound.
+- **Both directions:** **Up and Down Vortex** rises on one phaser and falls on the other, forever.
+- **Vocals that stay clear:** **Ducked Vocal Swirl** steps back while the vocal sings and swirls into the gaps.
+- **Kick ducks the phaser:** load **Kick Ducks Phaser** and send your kick to the Key input.
+- **Only the mids:** **Band Phaser** keeps the bass dry below Keel and the air dry above Crown.
+- **Old hardware:** **Old Pedal** and **Dusty Studio** drift like worn parts, so no two sweeps are the same.
 
 ---
 
@@ -215,10 +269,10 @@ The plugins are written to `build/src/Gyre_artefacts/Release/VST3/` and `.../Rel
 To build the installer locally, install [Inno Setup 6](https://jrsoftware.org/isinfo.php), then from the repository root:
 
 ```
-"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.1.0 /DBuildDir=..\build installer\Gyre.iss
+"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.2.0 /DBuildDir=..\build installer\Gyre.iss
 ```
 
-The installer is written to `installer\Output\`. To publish a release, either push a tag such as `v1.1.0` (it must match the version in `CMakeLists.txt`), or push the commit to the `release` branch: CI builds and verifies it, then creates the `v<version>` tag and the GitHub Release itself (it refuses a version that is already released).
+The installer is written to `installer\Output\`. To publish a release, either push a tag such as `v1.2.0` (it must match the version in `CMakeLists.txt`), or push the commit to the `release` branch: CI builds and verifies it, then creates the `v<version>` tag and the GitHub Release itself (it refuses a version that is already released).
 
 ### Verification
 
@@ -226,11 +280,11 @@ The **Build** workflow runs on pushes to `dev` and `release`, on version tags an
 
 | Check | What it proves |
 |---|---|
-| DSP tests (`gyre_tests`) | With no feedback the stages are a true allpass; the response the UI draws matches the audio to within 0.75 dB; four equal stages put notches deeper than 30 dB exactly where the theory says; Inverse turns them into peaks and Vibrato keeps the level; maximum feedback through 24 stages with full drive stays bounded and rings out, for every character; the Vortex weights always sum to one; Keel keeps the bass exactly dry; Anchor freezes the sweep and Whirl spins it up (never past 20 Hz); a synced sweep glides back onto the grid after Whirl; the step pattern plays its values; the limiter holds its ceiling; CPU with 24 stages in the Vortex (about 5% of one core measured). Static regression tests: stage count, character and blend changes, Swing to Vortex, the Vortex wrap, Keel and Bass Mono switching are all click-free, and the Current stays continuous across sync, division and Anchor changes. Since 1.1: the tuned resonance lands within 1 cent of the note over 1,320 combinations of character, stages, feedback, blend and pitch; a held sweep settles on a scale note; Strike fires once per hit; Restart and Once are eased and land where they should. |
+| DSP tests (`gyre_tests`) | With no feedback the stages are a true allpass; the response the UI draws matches the audio to within 0.75 dB; four equal stages put notches deeper than 30 dB exactly where the theory says; Inverse turns them into peaks and Vibrato keeps the level; maximum feedback through 24 stages with full drive stays bounded and rings out, for every character; the Vortex weights always sum to one; Keel keeps the bass exactly dry; Anchor freezes the sweep and Whirl spins it up (never past 20 Hz); a synced sweep glides back onto the grid after Whirl; the step pattern plays its values; the limiter holds its ceiling; CPU with 24 stages in the Vortex (about 5% of one core measured). Static regression tests: stage count, character and blend changes, Swing to Vortex, the Vortex wrap, Keel and Bass Mono switching are all click-free, and the Current stays continuous across sync, division and Anchor changes. Since 1.1: the tuned resonance lands within 1 cent of the note over 1,320 combinations of character, stages, feedback, blend and pitch; a held sweep settles on a scale note; Strike fires once per hit; Restart and Once are eased and land where they should. Since 1.2: with Twin, Crown, Duck and Wander at their defaults the sound is bit-exact; Twin is safe at 24 + 24 stages and full feedback (peak 0.69 dBFS); Crown keeps a 10 kHz tone within 0.05 dB of dry, and with Keel only the band between them phases; Duck at 100% returns the input exactly; Wander is repeatable for a seed and glides back to exactly off. |
 | State checks (`gyre_check state`) | Save/restore of parameters, steps and the matrix (byte-identical on reload); Whirl and the macros reaching the engine; Anchor holding the sweep in the real processor; undo; 25 random patches all safe; preset data integrity. |
-| Play checks (`gyre_check play`) | Key input off, mono and stereo: eight kicks give eight strikes and the key is never heard; Mid leaves the sides untouched and Sides leaves the middle untouched; Drone Tuner rings on a note of the key; Morph is exactly A at 0% and B at 100%; MIDI Learn and the pads; everything restored by a project, and a 1.0.1 project opening with every new feature off. |
+| Play checks (`gyre_check play`) | Key input off, mono and stereo: eight kicks give eight strikes and the key is never heard; Mid leaves the sides untouched and Sides leaves the middle untouched; Drone Tuner rings on a note of the key; Morph is exactly A at 0% and B at 100%; MIDI Learn and the pads; everything restored by a project, and a 1.0.1 project opening with every new feature off. Since 1.2: a 1.1 project opens with Twin, Crown, Duck and Wander off, and Duck follows the Key input (kicks on the sidechain bring a phased tone back to within 0.5 dB of dry). |
 | Hosted VST3 (`gyre_check host`) | The built VST3 loaded in a host: a controller learned in the session moves its knob, and kicks on the sidechain change the sound. |
-| Static check (`gyre_check static`) | No clicks or static, measured on the real plug-in over a held tone: every factory preset, six Spin patches, A/B and a project load switched while playing (never sharper than either sound on its own); every preset through a loop wrap and a restart over sound; ANCHOR and WHIRL pressed and released on every preset; a sound change complete within 64 ms (50.7 ms measured). Since 1.0.1 it also plays every preset through a host reset (tails ring on, compared with the same moment without one), KILL, and a reset and a transport stop with Clear on Stop (fade, clear and back in within 96 ms; 81.3 ms measured); Gyre 1.0.0 fails it (all 44 presets, up to 508x). Since 1.1 it also hits STRIKE on every preset, jumps every knob and switch end to end on four different sounds, and jumps Morph between six pairs of presets. |
+| Static check (`gyre_check static`) | No clicks or static, measured on the real plug-in over a held tone: every factory preset, six Spin patches, A/B and a project load switched while playing (never sharper than either sound on its own); every preset through a loop wrap and a restart over sound; ANCHOR and WHIRL pressed and released on every preset; a sound change complete within 64 ms (50.7 ms measured). Since 1.0.1 it also plays every preset through a host reset (tails ring on, compared with the same moment without one), KILL, and a reset and a transport stop with Clear on Stop (fade, clear and back in within 96 ms; 81.3 ms measured); Gyre 1.0.0 fails it (all 44 presets, up to 508x). Since 1.1 it also hits STRIKE on every preset, jumps every knob and switch end to end on four different sounds, and jumps Morph between six pairs of presets. Since 1.2 the knob and switch jumps also run on Twin Parallel, Twin Series and a ducked sound (616 jumps, none clicks), and switching Twin, Crown and Duck on and off is click-free. |
 | Preset check (`gyre_check presets`) | Every factory preset as saved, with Whirl engaged and with all four macros at 100%: finite, under the ceiling, within a sane level of dry, with decaying tails. |
 | pluginval, strictness 10 | State save/restore, automation, thread safety, parameter fuzzing and bus layouts. |
 | Steinberg VST3 validator | Official VST3 conformance. |
@@ -245,7 +299,7 @@ src/dsp/            Signal processing, plain C++ (no framework), fully unit-test
                     Phaser (allpass core, characters, response), Current (the
                     sweep clock), Tuner (Tuned Sweep), Strike (hit detection), GyreEngine (cores, Vortex, blend, tone, Keel),
                     mod sources and the output stage
-src/presets/        64 factory presets, macro kit, preset manager and randomizer
+src/presets/        84 factory presets, macro kit, preset manager and randomizer
 src/ui/             Look and feel, controls, the live gyre, step editor, Easy / Pro views
 src/Parameters*     Every parameter defined once in a table
 src/Plugin*.cpp     JUCE processor (control blocks, matrix, Whirl, Vortex) and editor
@@ -280,6 +334,9 @@ resources/fonts/    Embedded Barlow Semi Condensed (SIL OFL 1.1)
 |---|---|
 | Gyre does not appear in the DAW | Make sure the whole `Gyre.vst3` *folder* is in `C:\Program Files\Common Files\VST3` (and `Gyre.clap` in `C:\Program Files\Common Files\CLAP`), then rescan as described above. |
 | Windows SmartScreen warns about the installer | The installer is not yet code-signed. Click **More info**, then **Run anyway**. |
+| Cymbals and air sound phased, or the top end gets harsh | Lower **Crown** (try 6 to 10 kHz). Everything above it stays dry. |
+| Duck does nothing | Lower **Threshold** on the TWIN page until its meter moves. If **Listens to** is on **Key**, check that the sidechain is playing. |
+| Twin in Series whistles or is too busy | Lower **Twin Mix** or **Feedback**, use fewer twin **Stages**, or switch to **Parallel**. |
 | The phasing is too thin on bass or kicks | Raise **Keel** (try 120 to 200 Hz). Everything below it stays dry. |
 | The sweep is too resonant or whistles | Lower **Feedback**, or turn it negative for a hollow sound instead of a whistle. |
 | Rise or Fall sounds like a normal sweep | Give the Vortex room: a **Depth** of 4 octaves or more, and a slow **Speed** (0.05 to 0.2 Hz). |

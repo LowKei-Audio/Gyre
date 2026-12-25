@@ -119,6 +119,7 @@ jobs:
           $C snapshot screenshots/motion-1200.png 1200 motion 20
           $C snapshot screenshots/play-1200.png 1200 play 55
           $C snapshot screenshots/browser-1200.png 1200 easy-browser 46
+          $C snapshot screenshots/twin-1200.png 1200 twin 65
           $C snapshot screenshots/mod-1200.png 1200 mod 43
           $C snapshot screenshots/global-1200.png 1200 global 0
           $C snapshot screenshots/easy-840.png 840 easy 13

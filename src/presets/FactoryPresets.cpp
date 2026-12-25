@@ -55,6 +55,8 @@ namespace Sc { enum { major = 0, minor, majPent, minPent, blues, harm, dorian, m
 namespace Hit { enum { off = 0, restart, once, throwIt }; }
 namespace Fd { enum { stereo = 0, mid, sides }; }
 constexpr float fromKey = 1.0f;   // Listens to: Key
+namespace Tw { enum { off = 0, parallel, series }; }   // 1.2
+constexpr float mirror = 1.0f, same = 0.0f;              // Twin Direction
 namespace Lfo { enum { sine = 0, tri, sawUp, sawDown, square, sh, smooth }; }
 
 constexpr float on = 1.0f;
@@ -376,6 +378,96 @@ std::vector<FactoryPreset> build()
         "A gentle start for A/B Morph: click B, turn Swirl and Motion up, then ride the Morph slider.",
         { { P::outGain, 1.0f }, { P::stages, St::s8 }, { P::freq, 700.0f }, { P::depth, 1.6f }, { P::feedback, 0.2f }, { P::curRate, 0.15f }, { P::stereoPhase, 40.0f },
           { P::mix, 0.85f } } });
+
+    // ======================================================================= Twin (1.2)
+    v.push_back ({ "Twin Pedals", "Twin",
+        "Two phasers in parallel, the second an octave up and sweeping the other way. Wide and busy.",
+        { { P::twinMode, Tw::parallel }, { P::twinStages, St::s4 }, { P::twinOffset, 1.0f }, { P::twinDir, mirror }, { P::stages, St::s6 },
+          { P::freq, 600.0f }, { P::depth, 3.0f }, { P::feedback, 0.45f }, { P::curRate, 0.3f }, { P::stereoPhase, 60.0f } } });
+    v.push_back ({ "Stacked Twelve", "Twin",
+        "A 4-stage pedal into a 12-stage studio phaser, in series: deep, dense notches that crawl.",
+        { { P::outGain, 1.5f }, { P::twinMode, Tw::series }, { P::twinStages, St::s12 }, { P::twinOffset, 0.0f }, { P::twinDir, same },
+          { P::stages, St::s4 }, { P::freq, 800.0f }, { P::depth, 2.8f }, { P::feedback, 0.35f }, { P::curRate, 0.15f }, { P::stereoPhase, 90.0f } } });
+    v.push_back ({ "Crossing Lines", "Twin",
+        "The twin mirrors the sweep, so the two sets of notches pass through each other twice a cycle.",
+        { { P::twinMode, Tw::parallel }, { P::twinStages, St::s6 }, { P::twinOffset, 0.0f }, { P::twinDir, mirror }, { P::stages, St::s6 },
+          { P::freq, 900.0f }, { P::depth, 4.0f }, { P::feedback, 0.55f }, { P::curShape, Sh::tri }, { P::curSync, on }, { P::curDiv, Div::bar1 },
+          { P::stereoPhase, 0.0f } } });
+    v.push_back ({ "Up and Down Vortex", "Twin",
+        "Rise on one phaser, fall on the other: an endless sweep in both directions at once.",
+        { { P::motion, Mo::rise }, { P::twinMode, Tw::parallel }, { P::twinStages, St::s8 }, { P::twinOffset, 0.0f }, { P::twinDir, mirror },
+          { P::stages, St::s8 }, { P::freq, 900.0f }, { P::depth, 5.0f }, { P::feedback, 0.5f }, { P::curRate, 0.08f }, { P::keel, 90.0f } } });
+    v.push_back ({ "Octave Choir", "Twin",
+        "A tuned sweep doubled an octave higher. With resonance, it sings in two registers.",
+        { { P::outGain, 2.0f }, { P::tuneOn, on }, { P::tuneScale, Sc::minPent }, { P::tuneGlide, 0.6f }, { P::twinMode, Tw::parallel },
+          { P::twinStages, St::s8 }, { P::twinOffset, 1.0f }, { P::twinDir, same }, { P::stages, St::s8 }, { P::spread, 0.0f },
+          { P::freq, 500.0f }, { P::depth, 2.5f }, { P::feedback, 0.82f }, { P::curRate, 0.2f } } });
+    v.push_back ({ "Sub and Sky", "Twin",
+        "One phaser low in the body, its twin two octaves up in the air. The middle stays clear.",
+        { { P::twinMode, Tw::parallel }, { P::twinStages, St::s4 }, { P::twinOffset, 2.0f }, { P::twinDir, same }, { P::stages, St::s4 },
+          { P::freq, 300.0f }, { P::depth, 2.0f }, { P::feedback, 0.5f }, { P::curRate, 0.25f }, { P::stereoPhase, 90.0f }, { P::keel, 60.0f } } });
+    v.push_back ({ "Series Jet", "Twin",
+        "Two resonant phasers in series, sweeping together: the classic jet, twice as deep.",
+        { { P::outGain, 1.5f }, { P::twinMode, Tw::series }, { P::twinStages, St::s8 }, { P::twinOffset, 0.5f }, { P::twinDir, same },
+          { P::stages, St::s8 }, { P::spread, 0.05f }, { P::freq, 1200.0f }, { P::depth, 4.0f }, { P::feedback, 0.7f },
+          { P::curShape, Sh::tri }, { P::curRate, 0.12f }, { P::stereoPhase, 20.0f } } });
+
+    // ======================================================================= Vintage (1.2: Wander)
+    v.push_back ({ "Old Pedal", "Vintage",
+        "A worn four-stage pedal: every part drifts a little on its own, so the sweep never quite repeats.",
+        { { P::wander, 0.55f }, { P::wanderRate, 0.3f }, { P::character, Ch::classic }, { P::stages, St::s4 }, { P::freq, 700.0f },
+          { P::depth, 3.0f }, { P::feedback, 0.4f }, { P::curRate, 0.5f }, { P::drive, 0.25f } } });
+    v.push_back ({ "Tape Wobble Phase", "Vintage",
+        "A standing phaser that wanders like old tape. Barely moving, never still.",
+        { { P::wander, 0.8f }, { P::wanderRate, 0.6f }, { P::depth, 0.3f }, { P::freq, 1100.0f }, { P::stages, St::s8 },
+          { P::feedback, 0.5f }, { P::curRate, 0.05f }, { P::stereoPhase, 0.0f } } });
+    v.push_back ({ "Living Vibe", "Vintage",
+        "The vibe character with aging parts: the throb drifts and breathes like the real pedal.",
+        { { P::wander, 0.45f }, { P::wanderRate, 0.2f }, { P::character, Ch::vibe }, { P::stages, St::s4 }, { P::freq, 900.0f },
+          { P::depth, 2.2f }, { P::feedback, 0.25f }, { P::curRate, 2.2f } } });
+    v.push_back ({ "Dusty Studio", "Vintage",
+        "A twelve-stage studio phaser on a rack that has seen some years. Slow, warm, alive.",
+        { { P::wander, 0.35f }, { P::wanderRate, 0.12f }, { P::stages, St::s12 }, { P::freq, 800.0f }, { P::depth, 3.4f },
+          { P::feedback, 0.45f }, { P::curRate, 0.08f }, { P::tone, -0.3f }, { P::drive, 0.3f }, { P::keel, 80.0f } } });
+    v.push_back ({ "Drifting Twins", "Vintage",
+        "Two old pedals side by side, each wandering its own way.",
+        { { P::wander, 0.5f }, { P::wanderRate, 0.25f }, { P::twinMode, Tw::parallel }, { P::twinStages, St::s4 }, { P::twinOffset, 0.5f },
+          { P::twinDir, same }, { P::stages, St::s4 }, { P::freq, 650.0f }, { P::depth, 2.6f }, { P::feedback, 0.5f }, { P::curRate, 0.35f } } });
+    v.push_back ({ "Warped Steps", "Vintage",
+        "The step pattern played on worn parts: every step lands a little differently.",
+        { { P::wander, 0.6f }, { P::wanderRate, 0.5f }, { P::curShape, Sh::steps }, { P::curSync, on }, { P::curDiv, Div::d8 },
+          { P::stepGlide, 0.3f }, { P::stages, St::s6 }, { P::freq, 900.0f }, { P::depth, 3.0f }, { P::feedback, 0.55f } } });
+
+    // ======================================================================= Mix Tools (1.2: Duck, Crown)
+    v.push_back ({ "Ducked Vocal Swirl", "Mix Tools",
+        "The phaser steps back while the vocal sings and swirls into the gaps. Words stay clear.",
+        { { P::duck, 0.85f }, { P::duckThresh, -30.0f }, { P::duckRelease, 0.4f }, { P::stages, St::s6 }, { P::freq, 1000.0f },
+          { P::depth, 3.0f }, { P::feedback, 0.5f }, { P::curRate, 0.25f }, { P::keel, 120.0f }, { P::crown, 9000.0f } } });
+    v.push_back ({ "Band Phaser", "Mix Tools",
+        "Only the mids phase: the bass stays dry below Keel and the air stays dry above Crown.",
+        { { P::keel, 200.0f }, { P::crown, 4000.0f }, { P::stages, St::s8 }, { P::freq, 900.0f }, { P::depth, 2.0f },
+          { P::feedback, 0.5f }, { P::curRate, 0.3f } } });
+    v.push_back ({ "Kick Ducks Phaser", "Mix Tools",
+        "Send your kick to the Key input: the phaser on this track ducks under every kick and blooms after it.",
+        { { P::keySource, fromKey }, { P::duck, 1.0f }, { P::duckThresh, -24.0f }, { P::duckRelease, 0.25f }, { P::stages, St::s8 },
+          { P::freq, 900.0f }, { P::depth, 3.5f }, { P::feedback, 0.55f }, { P::curSync, on }, { P::curDiv, Div::bar1 }, { P::keel, 100.0f } } });
+    v.push_back ({ "Clean Top Bus", "Mix Tools",
+        "A gentle swirl for a whole mix: hats, cymbals and air stay exactly dry above 6 kHz.",
+        { { P::crown, 6000.0f }, { P::keel, 140.0f }, { P::stages, St::s4 }, { P::freq, 700.0f }, { P::depth, 2.0f },
+          { P::feedback, 0.25f }, { P::curRate, 0.12f }, { P::mix, 0.7f } } });
+    v.push_back ({ "Lead Space Maker", "Mix Tools",
+        "A deep phaser on a lead that ducks while it plays, so the tails fill the space between phrases.",
+        { { P::duck, 0.7f }, { P::duckThresh, -20.0f }, { P::duckRelease, 0.8f }, { P::stages, St::s12 }, { P::freq, 1200.0f },
+          { P::depth, 4.0f }, { P::feedback, 0.7f }, { P::curRate, 0.2f }, { P::stereoPhase, 120.0f } } });
+    v.push_back ({ "Guitar Body Only", "Mix Tools",
+        "Phases the guitar's body and leaves the pick attack and string sparkle untouched.",
+        { { P::crown, 2500.0f }, { P::keel, 90.0f }, { P::character, Ch::classic }, { P::stages, St::s4 }, { P::freq, 500.0f },
+          { P::depth, 2.4f }, { P::feedback, 0.45f }, { P::curRate, 0.6f } } });
+    v.push_back ({ "Breathing Drum Bus", "Mix Tools",
+        "The drums duck their own phaser on every hit, so the swirl breathes between the beats.",
+        { { P::duck, 0.9f }, { P::duckThresh, -18.0f }, { P::duckRelease, 0.15f }, { P::twinMode, Tw::parallel }, { P::twinStages, St::s4 },
+          { P::twinOffset, 1.0f }, { P::twinDir, mirror }, { P::stages, St::s6 }, { P::freq, 800.0f }, { P::depth, 3.0f }, { P::feedback, 0.5f },
+          { P::curSync, on }, { P::curDiv, Div::d2 }, { P::keel, 110.0f }, { P::crown, 10000.0f } } });
 
     return v;
 }

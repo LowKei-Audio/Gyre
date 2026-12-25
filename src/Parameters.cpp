@@ -39,6 +39,8 @@ namespace Choices
     const juce::StringArray strikeModes   { "Off", "Restart", "Once", "Throw" };
     const juce::StringArray keySources    { "Input", "Key" };
     const juce::StringArray phaseFields   { "Stereo", "Mid", "Sides" };
+    const juce::StringArray twinModes     { "Off", "Parallel", "Series" };
+    const juce::StringArray twinDirs      { "Same", "Mirror" };
 }
 
 namespace
@@ -176,6 +178,28 @@ const std::vector<ParamDef>& table()
         F (P::abMorph, "ab_morph", "A/B Morph", "Morph", 0, 1, 0, 0, U::pct, false,
            "Glide every knob between A (0%) and B (100%). Automate it for transitions"),
         });
+        // 1.2 (appended). Every default leaves the sound exactly as in 1.1.
+        v.insert (v.end(), {
+        C (P::twinMode, "twin", "Twin", "Twin", twinModes, 0,
+           "A second phaser. Parallel: the two are mixed. Series: the twin phases the phased sound, for deeper, busier notches"),
+        C (P::twinStages, "twin_stages", "Twin Stages", "Stages", stages, 1, "The twin's own stage count"),
+        F (P::twinOffset, "twin_offset", "Twin Offset", "Offset", -3, 3, 1, 0, U::oct, true,
+           "Where the twin sits from the main sweep, in octaves"),
+        C (P::twinDir, "twin_dir", "Twin Direction", "Direction", twinDirs, 1,
+           "Same: the twin follows the sweep. Mirror: it moves the other way round the centre (in Rise, it falls)"),
+        F (P::twinMix, "twin_mix", "Twin Mix", "Twin Mix", 0, 1, 1, 0, U::pct, true, "How much of the twin you hear"),
+        F (P::crown, "crown", "Crown", "Crown", 1000, 20000, 20000, 6000, U::hz, true,
+           "Everything above this frequency stays exactly dry, so the air and the hats never phase. 20 kHz = off. With Keel, only a band phases"),
+        F (P::duck, "duck", "Duck", "Duck", 0, 1, 0, 0, U::pct, true,
+           "The phased sound steps back while the input (or the Key, see Listens to) is loud, and swells back in the gaps"),
+        F (P::duckThresh, "duck_thresh", "Duck Threshold", "Threshold", -48, 0, -24, 0, U::db, false,
+           "How loud the sound must get before Duck starts"),
+        F (P::duckRelease, "duck_release", "Duck Release", "Release", 0.05f, 2, 0.3f, 0.3f, U::sec, false,
+           "How long the phaser takes to swell back in"),
+        F (P::wander, "wander", "Wander", "Wander", 0, 1, 0, 0, U::pct, true,
+           "Every stage drifts slowly on its own, like aging analogue parts: a warmer, living sound"),
+        F (P::wanderRate, "wander_rate", "Wander Speed", "Speed", 0.03f, 2, 0.3f, 0.3f, U::hz, true, "How fast the stages wander"),
+        });
         return v;
     }();
     return t;
@@ -308,6 +332,7 @@ const Section kSections[kNumSections] = {
     { "Steps",      P::stepCount, P::step16 },
     { "Modulators", P::lfo1Shape, P::driftSmooth },
     { "Play",       P::tuneOn,    P::phaseField },
+    { "Twin",       P::twinMode,  P::wanderRate },   // 1.2: Twin, Crown, Duck, Wander
 };
 
 const juce::StringArray& sourceNames()

@@ -25,6 +25,7 @@ namespace gyre::theme
     inline const juce::Colour aqua        { 0xff42c8f5 };   // brand accent (open-ocean cyan) / macros
     inline const juce::Colour aquaDeep    { 0xff0b4a66 };
     inline const juce::Colour foam        { 0xff5ef0c4 };   // the response ring
+    inline const juce::Colour twin        { 0xffff7eb6 };   // 1.2: Twin, Wander, Duck
     inline const juce::Colour ice         { 0xffc6dcff };   // Anchor
     inline const juce::Colour whirl       { 0xffffa45c };   // Whirl (warm, so it reads as energy)
 
